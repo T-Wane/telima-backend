@@ -1,6 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { PrismaService } from '../../prisma/prisma.service';
 import { PricingContext } from './interfaces/pricing-context.interface';
+import { findZone, parsePolygon, ZoneShape } from './zone-geometry';
 
 interface DynamicCondition {
   type: 'zone' | 'time_range';
@@ -11,7 +12,7 @@ interface DynamicCondition {
 
 // Surge dynamique (Sprint 5) : calcule le multiplicateur a appliquer au prix
 // en fonction des zones de service actives (surge zone-specifique si le pickup
-// est dans le rayon) et des regles de tarification actives (PricingRule).
+// est dans le contour ou le rayon) et des regles de tarification actives (PricingRule).
 // Cache court (60s) pour eviter une requete DB par calcul de prix.
 @Injectable()
 export class DynamicPricingService {
@@ -38,6 +39,7 @@ export class DynamicPricingService {
         centerLat: z.centerLat,
         centerLng: z.centerLng,
         radiusKm: z.radiusKm,
+        polygon: parsePolygon(z.polygon),
         surgeMultiplier: Number(z.surgeMultiplier),
       })),
       rules: rules.map((r) => ({
@@ -64,9 +66,7 @@ export class DynamicPricingService {
     let multiplier = 1;
 
     // Surge de zone : si le pickup est dans une zone active, appliquer son surge.
-    const containingZone = zones.find((z) =>
-      this.isWithinRadius(context.pickupLat, context.pickupLng, z),
-    );
+    const containingZone = findZone(zones, context.pickupLat, context.pickupLng);
     if (containingZone) {
       multiplier *= containingZone.surgeMultiplier;
     }
@@ -109,29 +109,10 @@ export class DynamicPricingService {
     }
     return false;
   }
-
-  // Distance haversine en km entre le point et le centre de la zone.
-  private isWithinRadius(lat: number, lng: number, zone: ZoneEntry): boolean {
-    const R = 6371;
-    const dLat = this.toRad(zone.centerLat - lat);
-    const dLng = this.toRad(zone.centerLng - lng);
-    const a =
-      Math.sin(dLat / 2) ** 2 +
-      Math.cos(this.toRad(lat)) * Math.cos(this.toRad(zone.centerLat)) * Math.sin(dLng / 2) ** 2;
-    const distance = 2 * R * Math.asin(Math.sqrt(a));
-    return distance <= zone.radiusKm;
-  }
-
-  private toRad(deg: number): number {
-    return (deg * Math.PI) / 180;
-  }
 }
 
-interface ZoneEntry {
+interface ZoneEntry extends ZoneShape {
   id: string;
-  centerLat: number;
-  centerLng: number;
-  radiusKm: number;
   surgeMultiplier: number;
 }
 

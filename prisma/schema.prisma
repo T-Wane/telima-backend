@@ -622,6 +622,8 @@ model ServiceZone {
   centerLat       Float    @map("center_lat")
   centerLng       Float    @map("center_lng")
   radiusKm        Float    @map("radius_km")
+  // Contour dessine sur la carte : liste de points [lat, lng]. Absent = zone en cercle.
+  polygon         Json?
   surgeMultiplier Decimal  @default(1.0) @map("surge_multiplier") @db.Decimal(4, 2)
   isActive        Boolean  @default(true) @map("is_active")
   createdAt       DateTime @default(now()) @map("created_at")

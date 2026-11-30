@@ -3,6 +3,7 @@ import { ApiTags, ApiOperation, ApiResponse, ApiBearerAuth } from '@nestjs/swagg
 import { Prisma, UserRole } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { DynamicPricingService } from '../pricing/dynamic-pricing.service';
+import { enclosingCircle } from '../pricing/zone-geometry';
 import { Roles } from '../../common/decorators/roles.decorator';
 import { CreateZoneDto, UpdateZoneDto } from './dto/zone.dto';
 import { CreatePricingRuleDto, UpdatePricingRuleDto } from './dto/pricing-rule.dto';
@@ -33,7 +34,9 @@ export class AdminPricingController {
   @ApiOperation({ summary: 'Créer une zone de service' })
   @ApiResponse({ status: 201, description: 'Zone créée' })
   async createZone(@Body() dto: CreateZoneDto) {
-    const zone = await this.prisma.serviceZone.create({ data: dto });
+    // Avec un contour, le centre et le rayon sont deduits du dessin.
+    const data = (dto.polygon ? { ...dto, ...enclosingCircle(dto.polygon) } : dto) as Prisma.ServiceZoneCreateInput;
+    const zone = await this.prisma.serviceZone.create({ data });
     this.dynamicPricing.invalidateCache();
     return zone;
   }
@@ -41,7 +44,8 @@ export class AdminPricingController {
   @Patch('zones/:id')
   @ApiOperation({ summary: 'Modifier une zone de service' })
   async updateZone(@Param('id', ParseUUIDPipe) id: string, @Body() dto: UpdateZoneDto) {
-    const zone = await this.prisma.serviceZone.update({ where: { id }, data: dto });
+    const data = (dto.polygon ? { ...dto, ...enclosingCircle(dto.polygon) } : dto) as Prisma.ServiceZoneUpdateInput;
+    const zone = await this.prisma.serviceZone.update({ where: { id }, data });
     this.dynamicPricing.invalidateCache();
     return zone;
   }
