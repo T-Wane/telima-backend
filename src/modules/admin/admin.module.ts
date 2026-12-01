@@ -5,6 +5,8 @@ import { AdminUsersTripsController } from './admin-users-trips.controller';
 import { AdminSettingsController } from './admin-settings.controller';
 import { AdminStaffController } from './admin-staff.controller';
 import { AdminStaffService } from './admin-staff.service';
+import { AdminPartnersController } from './admin-partners.controller';
+import { AdminPartnersService } from './admin-partners.service';
 import { PricingModule } from '../pricing/pricing.module';
 
 @Module({
@@ -15,7 +17,8 @@ import { PricingModule } from '../pricing/pricing.module';
     AdminUsersTripsController,
     AdminSettingsController,
     AdminStaffController,
+    AdminPartnersController,
   ],
-  providers: [AdminStaffService],
+  providers: [AdminStaffService, AdminPartnersService],
 })
 export class AdminModule {}

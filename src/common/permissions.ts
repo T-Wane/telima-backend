@@ -10,6 +10,7 @@ export const STAFF_PERMISSIONS = [
   'finances',
   'stations',
   'settings',
+  'partners',
 ] as const;
 
 export type StaffPermission = (typeof STAFF_PERMISSIONS)[number];

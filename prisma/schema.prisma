@@ -629,9 +629,56 @@ model ServiceZone {
   createdAt       DateTime @default(now()) @map("created_at")
   updatedAt       DateTime @updatedAt @map("updated_at")
 
-  pricingRules PricingRule[]
+  pricingRules   PricingRule[]
+  partnerTariffs PartnerTariff[]
 
   @@map("service_zones")
+}
+
+// ============================================================
+// PARTENAIRES (Flash Business) : entreprises qui font livrer leurs clients
+// ============================================================
+
+enum PartnerStatus {
+  pending
+  approved
+  suspended
+}
+
+// Un partenaire a une position (le point de depart de ses livraisons) et, pour chaque quartier
+// d'arrivee (ServiceZone), un prix fixe negocie par l'equipe Flash.
+model Partner {
+  id           String        @id @default(uuid())
+  name         String
+  managerName  String        @map("manager_name")
+  phone        String
+  email        String?
+  activityType String?       @map("activity_type")
+  address      String
+  lat          Float
+  lng          Float
+  status       PartnerStatus @default(approved)
+  notes        String?
+  createdAt    DateTime      @default(now()) @map("created_at")
+  updatedAt    DateTime      @updatedAt @map("updated_at")
+
+  tariffs PartnerTariff[]
+
+  @@map("partners")
+}
+
+model PartnerTariff {
+  id        String      @id @default(uuid())
+  partnerId String      @map("partner_id")
+  partner   Partner     @relation(fields: [partnerId], references: [id], onDelete: Cascade)
+  zoneId    String      @map("zone_id")
+  zone      ServiceZone @relation(fields: [zoneId], references: [id], onDelete: Cascade)
+  price     Decimal     @db.Decimal(10, 2)
+  createdAt DateTime    @default(now()) @map("created_at")
+  updatedAt DateTime    @updatedAt @map("updated_at")
+
+  @@unique([partnerId, zoneId])
+  @@map("partner_tariffs")
 }
 
 // Regle de tarification dynamique. condition = JSON decrivant la condition

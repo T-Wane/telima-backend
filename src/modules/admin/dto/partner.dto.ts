@@ -1,0 +1,136 @@
+import { Transform, Type } from 'class-transformer';
+import {
+  ArrayMaxSize,
+  IsArray,
+  IsEmail,
+  IsEnum,
+  IsLatitude,
+  IsLongitude,
+  IsNumber,
+  IsOptional,
+  IsString,
+  IsUUID,
+  Matches,
+  Max,
+  Min,
+  MinLength,
+  ValidateNested,
+} from 'class-validator';
+import { PartnerStatus } from '@prisma/client';
+
+const PHONE = /^\+?[0-9]{8,15}$/;
+
+// Un champ facultatif laisse vide ("") est traite comme absent.
+const emptyToNull = () =>
+  Transform(({ value }) => (typeof value === 'string' && value.trim() === '' ? null : value));
+
+export class CreatePartnerDto {
+  @IsString()
+  @MinLength(2)
+  name: string;
+
+  @IsString()
+  @MinLength(2)
+  managerName: string;
+
+  @IsString()
+  @Matches(PHONE, { message: 'Numero de telephone invalide' })
+  phone: string;
+
+  @IsOptional()
+  @emptyToNull()
+  @IsEmail()
+  email?: string;
+
+  @IsOptional()
+  @emptyToNull()
+  @IsString()
+  activityType?: string;
+
+  @IsString()
+  @MinLength(3)
+  address: string;
+
+  @IsLatitude()
+  lat: number;
+
+  @IsLongitude()
+  lng: number;
+
+  @IsOptional()
+  @IsEnum(PartnerStatus)
+  status?: PartnerStatus;
+
+  @IsOptional()
+  @emptyToNull()
+  @IsString()
+  notes?: string;
+}
+
+export class UpdatePartnerDto {
+  @IsOptional()
+  @IsString()
+  @MinLength(2)
+  name?: string;
+
+  @IsOptional()
+  @IsString()
+  @MinLength(2)
+  managerName?: string;
+
+  @IsOptional()
+  @IsString()
+  @Matches(PHONE, { message: 'Numero de telephone invalide' })
+  phone?: string;
+
+  @IsOptional()
+  @emptyToNull()
+  @IsEmail()
+  email?: string;
+
+  @IsOptional()
+  @emptyToNull()
+  @IsString()
+  activityType?: string;
+
+  @IsOptional()
+  @IsString()
+  @MinLength(3)
+  address?: string;
+
+  @IsOptional()
+  @IsLatitude()
+  lat?: number;
+
+  @IsOptional()
+  @IsLongitude()
+  lng?: number;
+
+  @IsOptional()
+  @IsEnum(PartnerStatus)
+  status?: PartnerStatus;
+
+  @IsOptional()
+  @emptyToNull()
+  @IsString()
+  notes?: string;
+}
+
+export class TariffItemDto {
+  @IsUUID()
+  zoneId: string;
+
+  @IsNumber({ maxDecimalPlaces: 2 })
+  @Min(0)
+  @Max(1_000_000)
+  price: number;
+}
+
+// Remplace d'un coup tous les prix du partenaire (un prix par quartier d'arrivee).
+export class SetPartnerTariffsDto {
+  @IsArray()
+  @ArrayMaxSize(500)
+  @ValidateNested({ each: true })
+  @Type(() => TariffItemDto)
+  tariffs: TariffItemDto[];
+}
