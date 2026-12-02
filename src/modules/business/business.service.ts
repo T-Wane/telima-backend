@@ -1,0 +1,321 @@
+import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { Prisma, TripStatus } from '@prisma/client';
+import { PrismaService } from '../../prisma/prisma.service';
+import { GeolocationService } from '../geolocation/geolocation.service';
+import { DispatchConstants } from '../dispatch/dispatch.constants';
+import { TripsService } from '../trips/trips.service';
+import { CreateTripDto } from '../trips/dto/create-trip.dto';
+import { CancelBusinessDeliveryDto, CreateBusinessDeliveryDto } from './dto/business.dto';
+
+export type DeliveryGroup = 'active' | 'completed' | 'cancelled';
+
+const GROUPS: Record<DeliveryGroup, TripStatus[]> = {
+  active: [TripStatus.pending, TripStatus.accepted, TripStatus.driver_arriving, TripStatus.in_progress],
+  completed: [TripStatus.completed],
+  cancelled: [TripStatus.cancelled_by_client, TripStatus.cancelled_by_driver, TripStatus.cancelled_auto],
+};
+// Tant que le livreur n'a pas recupere le colis, le partenaire peut encore annuler.
+const CANCELLABLE: TripStatus[] = [TripStatus.pending, TripStatus.accepted, TripStatus.driver_arriving];
+const TRACKED: TripStatus[] = [TripStatus.accepted, TripStatus.driver_arriving, TripStatus.in_progress];
+
+// Distance a vol d'oiseau en metres.
+export function straightLineMeters(lat1: number, lng1: number, lat2: number, lng2: number): number {
+  const rad = (d: number) => (d * Math.PI) / 180;
+  const a =
+    Math.sin(rad(lat2 - lat1) / 2) ** 2 +
+    Math.cos(rad(lat1)) * Math.cos(rad(lat2)) * Math.sin(rad(lng2 - lng1) / 2) ** 2;
+  return 2 * 6371000 * Math.asin(Math.sqrt(a));
+}
+
+// Estimation transmise au livreur : le prix est fixe, la distance ne sert qu'a l'information.
+export function estimateRoute(meters: number) {
+  const roadMeters = Math.round(meters * 1.4);
+  return { distanceMeters: roadMeters, durationSeconds: Math.round(roadMeters / (25000 / 3600)) };
+}
+
+const fullName = (u: { firstName: string | null; lastName: string | null }) =>
+  [u.firstName, u.lastName].filter(Boolean).join(' ') || 'Livreur';
+
+const LIST_INCLUDE = {
+  deliveryDetails: true,
+  vehicleType: { select: { id: true, name: true } },
+  driver: { select: { user: { select: { firstName: true, lastName: true } } } },
+} satisfies Prisma.TripInclude;
+
+// Espace Flash Business : un partenaire demande et suit ses livraisons. Il ne voit que les siennes.
+@Injectable()
+export class BusinessService {
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly trips: TripsService,
+    private readonly geolocation: GeolocationService,
+  ) {}
+
+  // Le partenaire lie au compte connecte. Un compte desactive est refuse a chaque appel.
+  private async partnerOf(userId: string) {
+    const partner = await this.prisma.partner.findUnique({
+      where: { userId },
+      include: { user: { select: { isActive: true, email: true } } },
+    });
+    if (!partner || !partner.user?.isActive) {
+      throw new ForbiddenException("Ce compte n'est plus actif. Contactez Flash.");
+    }
+    return partner;
+  }
+
+  private async approvedPartnerOf(userId: string) {
+    const partner = await this.partnerOf(userId);
+    if (partner.status === 'pending') {
+      throw new ForbiddenException("Votre entreprise n'est pas encore validee par Flash.");
+    }
+    if (partner.status === 'suspended') {
+      throw new ForbiddenException('Votre acces est suspendu. Contactez Flash.');
+    }
+    return partner;
+  }
+
+  async me(userId: string) {
+    const p = await this.partnerOf(userId);
+    return {
+      id: p.id,
+      name: p.name,
+      managerName: p.managerName,
+      phone: p.phone,
+      email: p.user?.email ?? p.email,
+      address: p.address,
+      lat: p.lat,
+      lng: p.lng,
+      status: p.status,
+    };
+  }
+
+  // Ce que le formulaire "Livrer un client" propose : les quartiers desservis avec LEUR prix.
+  async options(userId: string) {
+    const partner = await this.approvedPartnerOf(userId);
+    const [tariffs, vehicleTypes] = await Promise.all([
+      this.prisma.partnerTariff.findMany({
+        where: { partnerId: partner.id, zone: { isActive: true } },
+        include: { zone: { select: { id: true, name: true, city: true } } },
+      }),
+      this.prisma.vehicleType.findMany({
+        where: { serviceType: 'delivery', isActive: true },
+        select: { id: true, name: true },
+        orderBy: { name: 'asc' },
+      }),
+    ]);
+    const zones = tariffs
+      .map((t) => ({ zoneId: t.zone.id, name: t.zone.name, city: t.zone.city, price: Number(t.price) }))
+      .sort((a, b) => a.name.localeCompare(b.name, 'fr'));
+    return { zones, vehicleTypes };
+  }
+
+  // Nombre de livreurs disponibles autour du partenaire (pas leurs noms : ils restent prives).
+  async nearbyDrivers(userId: string) {
+    const partner = await this.approvedPartnerOf(userId);
+    const drivers = await this.geolocation.findNearbyDrivers(
+      { lat: partner.lat, lng: partner.lng },
+      DispatchConstants.SearchRadiusMeters,
+      'delivery',
+    );
+    return { count: drivers.length, radiusKm: DispatchConstants.SearchRadiusMeters / 1000 };
+  }
+
+  async createDelivery(userId: string, dto: CreateBusinessDeliveryDto) {
+    const partner = await this.approvedPartnerOf(userId);
+
+    const tariff = await this.prisma.partnerTariff.findUnique({
+      where: { partnerId_zoneId: { partnerId: partner.id, zoneId: dto.zoneId } },
+      include: { zone: true },
+    });
+    if (!tariff || !tariff.zone.isActive) {
+      throw new BadRequestException("Ce quartier n'est pas desservi pour votre entreprise.");
+    }
+
+    const vehicleType = dto.vehicleTypeId
+      ? await this.prisma.vehicleType.findFirst({
+          where: { id: dto.vehicleTypeId, serviceType: 'delivery', isActive: true },
+        })
+      : await this.prisma.vehicleType.findFirst({
+          where: { serviceType: 'delivery', isActive: true },
+          orderBy: { baseFare: 'asc' },
+        });
+    if (!vehicleType) throw new BadRequestException('Aucun type de livraison disponible pour le moment.');
+
+    if ((dto.dropoffLat == null) !== (dto.dropoffLng == null)) {
+      throw new BadRequestException('La position du destinataire est incomplete.');
+    }
+    const dropoff = {
+      lat: dto.dropoffLat ?? tariff.zone.centerLat,
+      lng: dto.dropoffLng ?? tariff.zone.centerLng,
+    };
+    const route = estimateRoute(straightLineMeters(partner.lat, partner.lng, dropoff.lat, dropoff.lng));
+
+    const tripDto: CreateTripDto = {
+      serviceType: 'delivery',
+      vehicleTypeId: vehicleType.id,
+      pickup: { lat: partner.lat, lng: partner.lng },
+      pickupAddress: partner.address,
+      dropoff,
+      dropoffAddress: dto.landmark ? `${dto.landmark}, ${tariff.zone.name}` : tariff.zone.name,
+      recipientName: dto.recipientName.trim(),
+      recipientPhone: dto.recipientPhone,
+      parcelDescription: dto.parcelDescription.trim(),
+      isFragile: dto.isFragile ?? false,
+      notes: dto.notes ?? undefined,
+    };
+    const trip = await this.trips.createTrip(userId, tripDto, {
+      estimatedPrice: Number(tariff.price),
+      payer: dto.payer ?? 'sender',
+      ...route,
+    });
+    return this.detail(userId, trip.id);
+  }
+
+  async list(userId: string, group: DeliveryGroup | undefined, page = 1, limit = 20) {
+    await this.approvedPartnerOf(userId);
+    const where: Prisma.TripWhereInput = {
+      clientId: userId,
+      serviceType: 'delivery',
+      ...(group ? { status: { in: GROUPS[group] } } : {}),
+    };
+    const [total, rows] = await Promise.all([
+      this.prisma.trip.count({ where }),
+      this.prisma.trip.findMany({
+        where,
+        orderBy: { createdAt: 'desc' },
+        skip: (page - 1) * limit,
+        take: limit,
+        include: LIST_INCLUDE,
+      }),
+    ]);
+    return {
+      data: rows.map((t) => ({ ...this.view(t), driverName: t.driver ? fullName(t.driver.user) : null })),
+      total,
+      page,
+      limit,
+    };
+  }
+
+  async summary(userId: string) {
+    await this.approvedPartnerOf(userId);
+    const monthStart = new Date();
+    monthStart.setUTCDate(1);
+    monthStart.setUTCHours(0, 0, 0, 0);
+    const base = { clientId: userId, serviceType: 'delivery' as const };
+    const doneThisMonth = { ...base, status: TripStatus.completed, completedAt: { gte: monthStart } };
+    const [active, completedMonth, spent] = await Promise.all([
+      this.prisma.trip.count({ where: { ...base, status: { in: GROUPS.active } } }),
+      this.prisma.trip.count({ where: doneThisMonth }),
+      this.prisma.trip.aggregate({ where: doneThisMonth, _sum: { finalPrice: true } }),
+    ]);
+    return { active, completedThisMonth: completedMonth, spentThisMonth: Number(spent._sum.finalPrice ?? 0) };
+  }
+
+  // Detail d'une livraison, avec le livreur et sa position tant que la course est en cours.
+  async detail(userId: string, tripId: string) {
+    await this.approvedPartnerOf(userId);
+    const trip = await this.ownTrip(userId, tripId);
+    let driverPosition: { lat: number; lng: number } | null = null;
+    if (trip.driverId && TRACKED.includes(trip.status)) {
+      driverPosition = await this.geolocation.getDriverLocation(trip.driverId).catch(() => null);
+    }
+    return {
+      ...this.view(trip),
+      pickup: { lat: trip.pickupLat, lng: trip.pickupLng, address: trip.pickupAddress },
+      dropoff: { lat: trip.dropoffLat, lng: trip.dropoffLng, address: trip.dropoffAddress },
+      driver: trip.driver
+        ? {
+            name: fullName(trip.driver.user),
+            phone: trip.driver.user.phone,
+            rating: trip.driver.rating,
+            vehicle: trip.driver.vehicle
+              ? [trip.driver.vehicle.brand, trip.driver.vehicle.model].filter(Boolean).join(' ')
+              : null,
+            plateNumber: trip.driver.vehicle?.plateNumber ?? null,
+            position: driverPosition,
+          }
+        : null,
+    };
+  }
+
+  async cancel(userId: string, tripId: string, dto: CancelBusinessDeliveryDto) {
+    await this.approvedPartnerOf(userId);
+    const trip = await this.ownTrip(userId, tripId);
+    if (!CANCELLABLE.includes(trip.status)) {
+      throw new BadRequestException('Cette livraison ne peut plus etre annulee.');
+    }
+    await this.trips.updateStatus(tripId, userId, 'client', {
+      status: TripStatus.cancelled_by_client,
+      cancelReason: dto.reason ?? 'Annulee par le partenaire',
+    });
+    return this.detail(userId, tripId);
+  }
+
+  // Le destinataire a bien recu le colis (la course doit etre terminee).
+  async confirm(userId: string, tripId: string) {
+    await this.approvedPartnerOf(userId);
+    await this.ownTrip(userId, tripId);
+    await this.trips.confirmDelivery(tripId, userId);
+    return this.detail(userId, tripId);
+  }
+
+  private async ownTrip(userId: string, tripId: string) {
+    const trip = await this.trips.getTrip(tripId);
+    // Meme message qu'une livraison inexistante : on ne revele pas celles des autres.
+    if (trip.clientId !== userId || trip.serviceType !== 'delivery') {
+      throw new NotFoundException('Livraison introuvable');
+    }
+    return trip;
+  }
+
+  // Forme renvoyee au site : seulement ce qui sert au partenaire.
+  private view(t: {
+    id: string;
+    status: TripStatus;
+    createdAt: Date;
+    estimatedPrice: Prisma.Decimal | null;
+    finalPrice: Prisma.Decimal | null;
+    dropoffAddress: string;
+    acceptedAt: Date | null;
+    driverArrivedAt: Date | null;
+    startedAt: Date | null;
+    completedAt: Date | null;
+    cancelledAt: Date | null;
+    cancelReason: string | null;
+    deliveryConfirmedAt: Date | null;
+    deliveryIssueReported: string | null;
+    deliveryDetails: {
+      recipientName: string;
+      recipientPhone: string;
+      parcelDescription: string | null;
+      isFragile: boolean;
+      notes: string | null;
+      payer: string;
+    } | null;
+    vehicleType: { name: string };
+  }) {
+    const d = t.deliveryDetails;
+    return {
+      id: t.id,
+      status: t.status,
+      createdAt: t.createdAt,
+      price: Number(t.finalPrice ?? t.estimatedPrice ?? 0),
+      vehicleType: t.vehicleType.name,
+      dropoffAddress: t.dropoffAddress,
+      recipientName: d?.recipientName ?? '',
+      recipientPhone: d?.recipientPhone ?? '',
+      parcelDescription: d?.parcelDescription ?? '',
+      isFragile: d?.isFragile ?? false,
+      notes: d?.notes ?? null,
+      payer: d?.payer ?? 'sender',
+      acceptedAt: t.acceptedAt,
+      driverArrivedAt: t.driverArrivedAt,
+      startedAt: t.startedAt,
+      completedAt: t.completedAt,
+      cancelledAt: t.cancelledAt,
+      cancelReason: t.cancelReason,
+      deliveryConfirmedAt: t.deliveryConfirmedAt,
+      deliveryIssueReported: t.deliveryIssueReported,
+    };
+  }
+}

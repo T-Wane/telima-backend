@@ -4,7 +4,7 @@ import { UserRole } from '@prisma/client';
 import { Roles } from '../../common/decorators/roles.decorator';
 import { RequirePermission } from '../../common/decorators/permissions.decorator';
 import { AdminPartnersService } from './admin-partners.service';
-import { CreatePartnerDto, SetPartnerTariffsDto, UpdatePartnerDto } from './dto/partner.dto';
+import { CreatePartnerDto, SetPartnerAccessDto, SetPartnerTariffsDto, UpdatePartnerDto } from './dto/partner.dto';
 
 // Gestion des partenaires Flash Business : approbation, suspension, position et prix fixes.
 @ApiTags('Admin — Partenaires')
@@ -43,6 +43,18 @@ export class AdminPartnersController {
   @ApiOperation({ summary: 'Supprimer un partenaire et ses prix' })
   remove(@Param('id', ParseUUIDPipe) id: string) {
     return this.partners.remove(id);
+  }
+
+  @Put(':id/access')
+  @ApiOperation({ summary: 'Creer ou renouveler l acces du partenaire a l espace Flash Business' })
+  setAccess(@Param('id', ParseUUIDPipe) id: string, @Body() dto: SetPartnerAccessDto) {
+    return this.partners.setAccess(id, dto);
+  }
+
+  @Delete(':id/access')
+  @ApiOperation({ summary: 'Couper l acces du partenaire a l espace Flash Business' })
+  revokeAccess(@Param('id', ParseUUIDPipe) id: string) {
+    return this.partners.revokeAccess(id);
   }
 
   @Put(':id/tariffs')

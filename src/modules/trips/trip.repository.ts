@@ -30,6 +30,7 @@ export interface CreateDeliveryDetailsData {
   parcelDimensions?: string;
   isFragile?: boolean;
   notes?: string;
+  payer?: 'sender' | 'recipient';
 }
 
 export interface CreateRideDetailsData {

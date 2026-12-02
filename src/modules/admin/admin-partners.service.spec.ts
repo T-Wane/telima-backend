@@ -1,4 +1,4 @@
-import { BadRequestException, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
 import { AdminPartnersService } from './admin-partners.service';
 
 // Quartier de test : carre autour de (12.61, -7.97).
@@ -94,5 +94,55 @@ describe('AdminPartnersService', () => {
       await expect(service.priceFor('p1', 'a')).resolves.toBe(1800);
       await expect(service.priceFor('p1', 'b')).resolves.toBeNull();
     });
+  });
+});
+
+describe('AdminPartnersService — acces Flash Business', () => {
+  function withUsers(partnerRow: object | null) {
+    const prisma = {
+      partner: { findUnique: jest.fn().mockResolvedValue(partnerRow), update: jest.fn() },
+      user: {
+        findFirst: jest.fn().mockResolvedValue(null),
+        create: jest.fn().mockResolvedValue({ id: 'u1' }),
+        update: jest.fn(),
+      },
+    };
+    return { prisma, service: new AdminPartnersService(prisma as never) };
+  }
+  const row = { id: 'p1', name: 'Brooklin', managerName: 'Awa', userId: null };
+
+  it('cree le compte, genere un mot de passe lisible et le relie au partenaire', async () => {
+    const { prisma, service } = withUsers(row);
+    const res = await service.setAccess('p1', { email: ' awa@brooklin.ml ' });
+    expect(res.email).toBe('awa@brooklin.ml');
+    expect(res.generated).toBe(true);
+    expect(res.password).toMatch(/^[a-zA-Z2-9]{10}$/);
+    expect(res.password).not.toMatch(/[0OIl1]/);
+    const data = prisma.user.create.mock.calls[0][0].data;
+    expect(data.role).toBe('business');
+    expect(data.passwordHash).not.toBe(res.password);
+    expect(data.passwordHash).toMatch(/^\$2[aby]\$/);
+    expect(prisma.partner.update).toHaveBeenCalledWith({ where: { id: 'p1' }, data: { userId: 'u1' } });
+  });
+
+  it('renouvelle le mot de passe d un compte existant et le reactive', async () => {
+    const { prisma, service } = withUsers({ ...row, userId: 'u9' });
+    const res = await service.setAccess('p1', { email: 'awa@brooklin.ml', password: 'MotDePasse42' });
+    expect(res).toMatchObject({ password: 'MotDePasse42', generated: false });
+    expect(prisma.user.create).not.toHaveBeenCalled();
+    expect(prisma.user.update.mock.calls[0][0]).toMatchObject({ where: { id: 'u9' }, data: { isActive: true } });
+  });
+
+  it('refuse un email deja utilise par un autre compte', async () => {
+    const { prisma, service } = withUsers(row);
+    prisma.user.findFirst.mockResolvedValue({ id: 'autre' });
+    await expect(service.setAccess('p1', { email: 'x@y.ml' })).rejects.toBeInstanceOf(ConflictException);
+    expect(prisma.user.create).not.toHaveBeenCalled();
+  });
+
+  it('coupe l acces sans supprimer le compte', async () => {
+    const { prisma, service } = withUsers({ ...row, userId: 'u9' });
+    await service.revokeAccess('p1');
+    expect(prisma.user.update).toHaveBeenCalledWith({ where: { id: 'u9' }, data: { isActive: false } });
   });
 });

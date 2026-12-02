@@ -30,6 +30,8 @@ enum UserRole {
   client
   driver
   admin
+  // Compte d'un partenaire Flash Business (espace web, connexion email + mot de passe).
+  business
 }
 
 model User {
@@ -56,6 +58,7 @@ model User {
   deviceTokens  DeviceToken[]
   chatMessages  ChatMessage[]
   ratingsGiven  TripRating[]
+  partnerAccount Partner? @relation("PartnerAccount")
 
   @@map("users")
 }
@@ -412,6 +415,8 @@ model DeliveryDetails {
   parcelDimensions String?  @map("parcel_dimensions") // "LxWxH cm"
   isFragile        Boolean  @default(false) @map("is_fragile")
   notes            String?
+  // Qui paie la livraison au chauffeur a l'arrivee : 'sender' (l'expediteur) ou 'recipient' (le destinataire).
+  payer            String   @default("sender")
   createdAt        DateTime @default(now()) @map("created_at")
 
   @@map("delivery_details")
@@ -659,6 +664,9 @@ model Partner {
   lng          Float
   status       PartnerStatus @default(approved)
   notes        String?
+  // Compte de connexion du partenaire (role business) ; absent tant que l'acces n'est pas cree.
+  userId       String?       @unique @map("user_id")
+  user         User?         @relation("PartnerAccount", fields: [userId], references: [id], onDelete: SetNull)
   createdAt    DateTime      @default(now()) @map("created_at")
   updatedAt    DateTime      @updatedAt @map("updated_at")
 

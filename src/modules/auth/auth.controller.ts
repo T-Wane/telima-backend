@@ -61,6 +61,17 @@ export class AuthController {
     return this.authService.adminLogin(dto.email, dto.password);
   }
 
+  @Public()
+  @Throttle({ auth: { ttl: 60000, limit: 5 } })
+  @Post('business/login')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Login partenaire Flash Business (email + password)' })
+  @ApiResponse({ status: 200, description: 'Tokens JWT retournes' })
+  @ApiResponse({ status: 401, description: 'Identifiants invalides' })
+  businessLogin(@Body() dto: AdminLoginDto) {
+    return this.authService.businessLogin(dto.email, dto.password);
+  }
+
   @Post('logout')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Revoquer le refresh token' })

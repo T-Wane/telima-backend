@@ -47,13 +47,30 @@ export class TripsService {
     private readonly prisma: PrismaService,
   ) {}
 
-  async createTrip(clientId: string, dto: CreateTripDto) {
-    const priceResult = await this.pricingService.calculatePrice({
-      serviceType: dto.serviceType,
-      vehicleTypeId: dto.vehicleTypeId,
-      pickup: dto.pickup,
-      dropoff: dto.dropoff,
-    });
+  // `fixed` : prix impose (partenaire Flash Business, tarif negocie par quartier) ; le calcul
+  // au kilometre est alors saute, la course suit ensuite le chemin habituel (dispatch, statuts).
+  async createTrip(
+    clientId: string,
+    dto: CreateTripDto,
+    fixed?: {
+      estimatedPrice: number;
+      distanceMeters: number;
+      durationSeconds: number;
+      payer?: 'sender' | 'recipient';
+    },
+  ) {
+    const priceResult = fixed
+      ? {
+          estimatedPrice: fixed.estimatedPrice,
+          distanceMeters: fixed.distanceMeters,
+          durationSeconds: fixed.durationSeconds,
+        }
+      : await this.pricingService.calculatePrice({
+          serviceType: dto.serviceType,
+          vehicleTypeId: dto.vehicleTypeId,
+          pickup: dto.pickup,
+          dropoff: dto.dropoff,
+        });
 
     const tripId = await this.tripRepo.insertWithGeometry({
       clientId,
@@ -83,6 +100,7 @@ export class TripsService {
         parcelDimensions: dto.parcelDimensions,
         isFragile: dto.isFragile ?? false,
         notes: dto.notes,
+        payer: fixed?.payer,
       });
     } else if (dto.serviceType === 'ride' || dto.serviceType === 'intercity') {
       await this.tripRepo.createRideDetails({

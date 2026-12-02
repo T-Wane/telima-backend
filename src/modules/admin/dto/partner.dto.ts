@@ -116,6 +116,18 @@ export class UpdatePartnerDto {
   notes?: string;
 }
 
+// Acces de connexion du partenaire a l'espace Flash Business. Sans mot de passe fourni, il est genere.
+export class SetPartnerAccessDto {
+  @IsEmail()
+  email: string;
+
+  @IsOptional()
+  @emptyToNull()
+  @IsString()
+  @MinLength(8)
+  password?: string;
+}
+
 export class TariffItemDto {
   @IsUUID()
   zoneId: string;

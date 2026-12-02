@@ -246,8 +246,17 @@ export class AuthService {
   // Login admin pour le dashboard : email + password bcrypt (pas d'OTP, decision actee).
   // Reserve au role admin ; un compte client/chauffeur ne peut pas se connecter ici.
   async adminLogin(email: string, password: string) {
+    return this.passwordLogin(email, password, UserRole.admin);
+  }
+
+  // Login du site Flash Business : meme principe que l'admin (email + mot de passe), role "business".
+  async businessLogin(email: string, password: string) {
+    return this.passwordLogin(email, password, UserRole.business);
+  }
+
+  private async passwordLogin(email: string, password: string, role: UserRole) {
     const user = await this.prisma.user.findFirst({
-      where: { email: { equals: email.trim(), mode: 'insensitive' }, role: UserRole.admin },
+      where: { email: { equals: email.trim(), mode: 'insensitive' }, role },
     });
     if (!user || !user.passwordHash) {
       throw new UnauthorizedException('Identifiants invalides');

@@ -1,0 +1,162 @@
+import 'reflect-metadata';
+import { plainToInstance } from 'class-transformer';
+import { validate } from 'class-validator';
+import { BadRequestException, ForbiddenException, NotFoundException } from '@nestjs/common';
+import { BusinessService, estimateRoute, straightLineMeters } from './business.service';
+import { CreateBusinessDeliveryDto } from './dto/business.dto';
+
+const USER = 'user-1';
+const ZONE = '5f1c7e0a-9a5b-4a6e-8b7e-2f3f4f5a6b7c';
+
+function setup(overrides: { partner?: object | null; tariff?: object | null; trip?: object } = {}) {
+  const partner =
+    overrides.partner === null
+      ? null
+      : {
+          id: 'p1', name: 'Brooklin', managerName: 'Awa', phone: '+22370000001', email: null,
+          address: 'ACI 2000', lat: 12.63, lng: -8.0, status: 'approved', userId: USER,
+          user: { isActive: true, email: 'awa@brooklin.ml' },
+          ...overrides.partner,
+        };
+  const tariff =
+    overrides.tariff === null
+      ? null
+      : { price: 1500, zone: { id: ZONE, name: 'Faladie Est', isActive: true, centerLat: 12.6, centerLng: -7.95 }, ...overrides.tariff };
+  const prisma = {
+    partner: { findUnique: jest.fn().mockResolvedValue(partner) },
+    partnerTariff: { findUnique: jest.fn().mockResolvedValue(tariff), findMany: jest.fn() },
+    vehicleType: { findFirst: jest.fn().mockResolvedValue({ id: 'vt-moto' }), findMany: jest.fn() },
+    trip: { count: jest.fn(), findMany: jest.fn(), aggregate: jest.fn() },
+  };
+  const trip = {
+    id: 't1', clientId: USER, serviceType: 'delivery', status: 'pending', driverId: null, driver: null,
+    createdAt: new Date(), estimatedPrice: 1500, finalPrice: null, dropoffAddress: 'Faladie Est',
+    acceptedAt: null, driverArrivedAt: null, startedAt: null, completedAt: null, cancelledAt: null,
+    cancelReason: null, deliveryConfirmedAt: null, deliveryIssueReported: null,
+    vehicleType: { name: 'Moto' }, pickupLat: 12.63, pickupLng: -8, dropoffLat: 12.6, dropoffLng: -7.95,
+    pickupAddress: 'ACI 2000',
+    deliveryDetails: { recipientName: 'Moussa', recipientPhone: '+22370000002', parcelDescription: 'Burger', isFragile: false, notes: null, payer: 'sender' },
+    ...overrides.trip,
+  };
+  const trips = {
+    createTrip: jest.fn().mockResolvedValue({ id: 't1' }),
+    getTrip: jest.fn().mockResolvedValue(trip),
+    updateStatus: jest.fn().mockResolvedValue({}),
+    confirmDelivery: jest.fn().mockResolvedValue({ acknowledged: true }),
+  };
+  const geolocation = { findNearbyDrivers: jest.fn().mockResolvedValue([1, 2, 3]), getDriverLocation: jest.fn() };
+  const service = new BusinessService(prisma as never, trips as never, geolocation as never);
+  return { service, prisma, trips, geolocation };
+}
+
+const form = {
+  zoneId: ZONE, recipientName: 'Moussa', recipientPhone: '+22370000002',
+  parcelDescription: 'Burger et boisson',
+};
+
+describe('BusinessService', () => {
+  it('demande la livraison au prix fixe du quartier, du depart du partenaire vers le centre du quartier', async () => {
+    const { service, trips } = setup();
+    await service.createDelivery(USER, { ...form, landmark: 'pres de la mosquee', payer: 'recipient' } as never);
+
+    const [clientId, dto, fixed] = trips.createTrip.mock.calls[0];
+    expect(clientId).toBe(USER);
+    expect(fixed.estimatedPrice).toBe(1500);
+    expect(fixed.payer).toBe('recipient');
+    expect(fixed.distanceMeters).toBeGreaterThan(0);
+    expect(dto.serviceType).toBe('delivery');
+    expect(dto.pickup).toEqual({ lat: 12.63, lng: -8 });
+    expect(dto.pickupAddress).toBe('ACI 2000');
+    expect(dto.dropoff).toEqual({ lat: 12.6, lng: -7.95 });
+    expect(dto.dropoffAddress).toBe('pres de la mosquee, Faladie Est');
+  });
+
+  it('refuse un quartier sans prix pour ce partenaire', async () => {
+    const { service, trips } = setup({ tariff: null });
+    await expect(service.createDelivery(USER, form as never)).rejects.toBeInstanceOf(BadRequestException);
+    expect(trips.createTrip).not.toHaveBeenCalled();
+  });
+
+  it('refuse un quartier desactive depuis', async () => {
+    const { service } = setup({ tariff: { zone: { id: ZONE, name: 'X', isActive: false, centerLat: 1, centerLng: 1 } } });
+    await expect(service.createDelivery(USER, form as never)).rejects.toBeInstanceOf(BadRequestException);
+  });
+
+  it('refuse une position du destinataire incomplete', async () => {
+    const { service } = setup();
+    await expect(service.createDelivery(USER, { ...form, dropoffLat: 12.6 } as never)).rejects.toBeInstanceOf(BadRequestException);
+  });
+
+  it('bloque un partenaire en attente, suspendu ou dont le compte est coupe', async () => {
+    for (const partner of [{ status: 'pending' }, { status: 'suspended' }, { user: { isActive: false, email: 'a@b.ml' } }]) {
+      const { service, trips } = setup({ partner });
+      await expect(service.createDelivery(USER, form as never)).rejects.toBeInstanceOf(ForbiddenException);
+      expect(trips.createTrip).not.toHaveBeenCalled();
+    }
+    const { service } = setup({ partner: null });
+    await expect(service.options(USER)).rejects.toBeInstanceOf(ForbiddenException);
+  });
+
+  it("ne montre pas la livraison d'un autre partenaire ni une course qui n'est pas une livraison", async () => {
+    await expect(setup({ trip: { clientId: 'autre' } }).service.detail(USER, 't1')).rejects.toBeInstanceOf(NotFoundException);
+    await expect(setup({ trip: { serviceType: 'ride' } }).service.detail(USER, 't1')).rejects.toBeInstanceOf(NotFoundException);
+  });
+
+  it('montre le livreur et sa position une fois la course acceptee', async () => {
+    const { service, geolocation } = setup({
+      trip: {
+        status: 'accepted', driverId: 'd1',
+        driver: { rating: 4.8, user: { firstName: 'Ibrahim', lastName: 'Traore', phone: '+22371000000' }, vehicle: { brand: 'Yamaha', model: 'Crux', plateNumber: 'AB-1234' } },
+      },
+    });
+    geolocation.getDriverLocation.mockResolvedValue({ lat: 12.62, lng: -8.01 });
+    const d = await service.detail(USER, 't1');
+    expect(d.driver).toMatchObject({ name: 'Ibrahim Traore', vehicle: 'Yamaha Crux', plateNumber: 'AB-1234', position: { lat: 12.62, lng: -8.01 } });
+  });
+
+  it("n'annule qu'avant la recuperation du colis", async () => {
+    const ok = setup({ trip: { status: 'accepted' } });
+    await ok.service.cancel(USER, 't1', {});
+    expect(ok.trips.updateStatus).toHaveBeenCalledWith('t1', USER, 'client', expect.objectContaining({ status: 'cancelled_by_client' }));
+
+    for (const status of ['in_progress', 'completed', 'cancelled_by_driver']) {
+      const s = setup({ trip: { status } });
+      await expect(s.service.cancel(USER, 't1', {})).rejects.toBeInstanceOf(BadRequestException);
+      expect(s.trips.updateStatus).not.toHaveBeenCalled();
+    }
+  });
+
+  it('ne confirme pas la reception de la livraison de quelqu un d autre', async () => {
+    const { service, trips } = setup({ trip: { clientId: 'autre' } });
+    await expect(service.confirm(USER, 't1')).rejects.toBeInstanceOf(NotFoundException);
+    expect(trips.confirmDelivery).not.toHaveBeenCalled();
+  });
+
+  it('compte les livreurs proches sans donner leur identite', async () => {
+    const { service } = setup();
+    expect(await service.nearbyDrivers(USER)).toEqual({ count: 3, radiusKm: 5 });
+  });
+
+  it('estime une distance par la route plus longue que la ligne droite', () => {
+    const meters = straightLineMeters(12.63, -8.0, 12.63, -7.99);
+    expect(meters).toBeGreaterThan(1000);
+    expect(meters).toBeLessThan(1200);
+    expect(estimateRoute(meters).distanceMeters).toBeGreaterThan(meters);
+  });
+});
+
+describe('CreateBusinessDeliveryDto', () => {
+  const errors = async (plain: object) =>
+    (await validate(plainToInstance(CreateBusinessDeliveryDto, plain))).map((e) => e.property);
+
+  it('accepte le formulaire minimal et un point de repere vide', async () => {
+    expect(await errors({ ...form })).toEqual([]);
+    expect(await errors({ ...form, landmark: '', notes: '  ' })).toEqual([]);
+  });
+
+  it('refuse un telephone invalide, un quartier non UUID ou un payeur inconnu', async () => {
+    expect(await errors({ ...form, recipientPhone: '12' })).toContain('recipientPhone');
+    expect(await errors({ ...form, zoneId: 'abc' })).toContain('zoneId');
+    expect(await errors({ ...form, payer: 'chauffeur' })).toContain('payer');
+  });
+});
