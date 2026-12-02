@@ -3,6 +3,7 @@ import {
   IsNumber,
   IsOptional,
   IsString,
+  Max,
   Min,
   MinLength,
   ValidateBy,
@@ -61,6 +62,7 @@ export class CreateZoneDto {
   @IsOptional()
   @IsNumber()
   @Min(1)
+  @Max(10, { message: 'La majoration ne peut pas depasser 10 (x2 = prix double)' })
   surgeMultiplier?: number;
 
   @ApiPropertyOptional()
@@ -105,6 +107,7 @@ export class UpdateZoneDto {
   @IsOptional()
   @IsNumber()
   @Min(1)
+  @Max(10, { message: 'La majoration ne peut pas depasser 10 (x2 = prix double)' })
   surgeMultiplier?: number;
 
   @ApiPropertyOptional()
