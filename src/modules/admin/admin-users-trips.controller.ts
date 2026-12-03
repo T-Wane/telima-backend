@@ -405,10 +405,10 @@ export class AdminUsersTripsController {
   @Get('trips/:id')
   @ApiOperation({ summary: "Détail d'une course (admin)" })
   async getTrip(@Param('id', ParseUUIDPipe) id: string) {
-    return this.prisma.trip.findUnique({
+    const trip = await this.prisma.trip.findUnique({
       where: { id },
       include: {
-        client: { select: { firstName: true, lastName: true, phone: true } },
+        client: { select: { firstName: true, lastName: true, phone: true, partnerAccount: { select: { phone: true } } } },
         driver: { include: { user: { select: { firstName: true, lastName: true, phone: true } } } },
         vehicleType: true,
         rideDetails: true,
@@ -417,6 +417,10 @@ export class AdminUsersTripsController {
         ratings: true,
       },
     });
+    if (!trip) return null;
+    // Livraison d'un partenaire : on affiche le numero de l'entreprise, pas le numero interne du compte.
+    const { partnerAccount, ...client } = trip.client;
+    return { ...trip, client: { ...client, phone: partnerAccount?.phone ?? client.phone } };
   }
 
   @Post('users')

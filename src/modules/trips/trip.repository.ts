@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../../prisma/prisma.service';
 import { TripStatus, ServiceType, SenderRole } from '@prisma/client';
+import { contactPhone, driverInstructions } from '../../common/driver-view';
 
 type TripUpdateData = Record<string, unknown>;
 
@@ -50,7 +51,9 @@ export interface CreateTripStopData {
 }
 
 const TRIP_INCLUDE = {
-  client: { select: { id: true, phone: true, firstName: true, lastName: true } },
+  client: {
+    select: { id: true, phone: true, firstName: true, lastName: true, partnerAccount: { select: { phone: true } } },
+  },
   driver: {
     select: {
       id: true,
@@ -130,7 +133,24 @@ export class TripRepository {
         ST_X(dropoff_location)::float AS "dropoffLng"
       FROM trips WHERE id = ${tripId}
     `;
-    return { ...trip, ...(coords[0] ?? {}) };
+    // Livraison d'un partenaire : numero reel de l'entreprise et consignes completes pour le
+    // chauffeur. La description saisie reste disponible dans `originalDescription`.
+    const { partnerAccount, ...client } = trip.client;
+    const details = trip.deliveryDetails;
+    return {
+      ...trip,
+      client: { ...client, phone: contactPhone(trip.client) },
+      deliveryDetails: details
+        ? {
+            ...details,
+            originalDescription: details.parcelDescription,
+            parcelDescription: partnerAccount
+              ? (driverInstructions(trip.client, details, Number(trip.finalPrice ?? trip.estimatedPrice ?? 0)) ?? null)
+              : details.parcelDescription,
+          }
+        : details,
+      ...(coords[0] ?? {}),
+    };
   }
 
   async findDriverByUserId(userId: string) {
@@ -204,13 +224,19 @@ export class TripRepository {
         include: {
           vehicleType: true,
           client: {
-            select: { id: true, firstName: true, lastName: true, phone: true },
+            select: { id: true, firstName: true, lastName: true, phone: true, partnerAccount: { select: { phone: true } } },
           },
         },
       }),
       this.prisma.trip.count({ where }),
     ]);
-    return { data, total };
+    return {
+      data: data.map((t) => {
+        const { partnerAccount, ...client } = t.client;
+        return { ...t, client: { ...client, phone: partnerAccount?.phone ?? client.phone } };
+      }),
+      total,
+    };
   }
 
   async updateStatus(tripId: string, data: TripUpdateData) {

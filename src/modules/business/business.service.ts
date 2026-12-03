@@ -288,6 +288,8 @@ export class BusinessService {
       recipientName: string;
       recipientPhone: string;
       parcelDescription: string | null;
+      // Present sur le detail : la saisie du partenaire, sans les consignes ajoutees pour le chauffeur.
+      originalDescription?: string | null;
       isFragile: boolean;
       notes: string | null;
       payer: string;
@@ -304,7 +306,7 @@ export class BusinessService {
       dropoffAddress: t.dropoffAddress,
       recipientName: d?.recipientName ?? '',
       recipientPhone: d?.recipientPhone ?? '',
-      parcelDescription: d?.parcelDescription ?? '',
+      parcelDescription: d?.originalDescription ?? d?.parcelDescription ?? '',
       isFragile: d?.isFragile ?? false,
       notes: d?.notes ?? null,
       payer: d?.payer ?? 'sender',

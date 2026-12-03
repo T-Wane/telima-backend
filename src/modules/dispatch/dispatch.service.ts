@@ -15,6 +15,7 @@ import type {
 } from '../domain-events/events/domain-events';
 import { NearbyDriver } from '../geolocation/geolocation.types';
 import { WsEvents } from '../events/events.constants';
+import { contactPhone, driverInstructions } from '../../common/driver-view';
 
 @Injectable()
 export class DispatchService {
@@ -80,10 +81,17 @@ export class DispatchService {
     const trip = await this.prisma.trip.findUnique({
       where: { id: tripId },
       include: {
-        client: { select: { firstName: true, lastName: true, phone: true } },
+        client: { select: { firstName: true, lastName: true, phone: true, partnerAccount: { select: { phone: true } } } },
         vehicleType: { select: { name: true, commissionPercentage: true } },
         deliveryDetails: {
-          select: { recipientName: true, recipientPhone: true, parcelDescription: true },
+          select: {
+            recipientName: true,
+            recipientPhone: true,
+            parcelDescription: true,
+            isFragile: true,
+            notes: true,
+            payer: true,
+          },
         },
       },
     });
@@ -156,10 +164,10 @@ export class DispatchService {
         vehicleTypeId: driver.vehicleTypeId,
         vehicleTypeName: trip?.vehicleType.name,
         clientName,
-        clientPhone: trip ? (trip as any).client?.phone : undefined,
+        clientPhone: trip ? contactPhone(trip.client) : undefined,
         recipientName: trip?.deliveryDetails?.recipientName,
         recipientPhone: trip?.deliveryDetails?.recipientPhone,
-        parcelDescription: trip?.deliveryDetails?.parcelDescription,
+        parcelDescription: trip ? driverInstructions(trip.client, trip.deliveryDetails, estimatedPrice) : undefined,
       });
 
       // Un chauffeur reselectionne au retry (upsert ci-dessus) peut avoir un
@@ -410,13 +418,16 @@ export class DispatchService {
       include: {
         trip: {
           include: {
-            client: { select: { firstName: true, lastName: true, phone: true } },
+            client: { select: { firstName: true, lastName: true, phone: true, partnerAccount: { select: { phone: true } } } },
             vehicleType: { select: { name: true, commissionPercentage: true } },
             deliveryDetails: {
               select: {
                 recipientName: true,
                 recipientPhone: true,
                 parcelDescription: true,
+                isFragile: true,
+                notes: true,
+                payer: true,
               },
             },
           },
@@ -489,10 +500,10 @@ export class DispatchService {
       durationSeconds: Number(trip.durationSeconds ?? 0),
       vehicleTypeName: trip.vehicleType.name,
       clientName: `${trip.client.firstName ?? ''} ${trip.client.lastName ?? ''}`.trim(),
-      clientPhone: trip.client.phone,
+      clientPhone: contactPhone(trip.client),
       recipientName: trip.deliveryDetails?.recipientName,
       recipientPhone: trip.deliveryDetails?.recipientPhone,
-      parcelDescription: trip.deliveryDetails?.parcelDescription,
+      parcelDescription: driverInstructions(trip.client, trip.deliveryDetails, estimatedPrice),
     };
   }
 }
