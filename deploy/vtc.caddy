@@ -23,6 +23,6 @@ business.flash-mobility.net {
         reverse_proxy vtc-web:80
     }
     handle {
-        redir /business
+        redir * /business
     }
 }
