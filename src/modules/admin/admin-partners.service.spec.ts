@@ -140,6 +140,13 @@ describe('AdminPartnersService — acces Flash Business', () => {
     expect(prisma.user.create).not.toHaveBeenCalled();
   });
 
+  it('a la suppression du partenaire, coupe le compte et libere son email', async () => {
+    const { prisma, service } = withUsers({ ...row, userId: 'u9' });
+    (prisma as unknown as { partner: { delete: jest.Mock } }).partner.delete = jest.fn();
+    await service.remove('p1');
+    expect(prisma.user.update).toHaveBeenCalledWith({ where: { id: 'u9' }, data: { isActive: false, email: null } });
+  });
+
   it('coupe l acces sans supprimer le compte', async () => {
     const { prisma, service } = withUsers({ ...row, userId: 'u9' });
     await service.revokeAccess('p1');

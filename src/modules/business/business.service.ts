@@ -1,11 +1,13 @@
-import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
-import { Prisma, TripStatus } from '@prisma/client';
+import * as bcrypt from 'bcrypt';
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { PartnerStatus, Prisma, TripStatus, UserRole } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { GeolocationService } from '../geolocation/geolocation.service';
 import { DispatchConstants } from '../dispatch/dispatch.constants';
 import { TripsService } from '../trips/trips.service';
 import { CreateTripDto } from '../trips/dto/create-trip.dto';
 import { CancelBusinessDeliveryDto, CreateBusinessDeliveryDto } from './dto/business.dto';
+import { RegisterBusinessDto } from './dto/register.dto';
 
 export type DeliveryGroup = 'active' | 'completed' | 'cancelled';
 
@@ -50,6 +52,47 @@ export class BusinessService {
     private readonly trips: TripsService,
     private readonly geolocation: GeolocationService,
   ) {}
+
+  // Une entreprise demande un compte. Elle peut se connecter, mais ne peut rien commander
+  // tant que Flash n'a pas fixe ses prix et valide sa demande.
+  async register(dto: RegisterBusinessDto) {
+    const taken = await this.prisma.user.findFirst({
+      where: { email: { equals: dto.email, mode: 'insensitive' } },
+      select: { id: true },
+    });
+    if (taken) throw new ConflictException('Un compte existe deja avec cet email.');
+
+    const passwordHash = await bcrypt.hash(dto.password, 10);
+    await this.prisma.$transaction(async (tx) => {
+      const partner = await tx.partner.create({
+        data: {
+          name: dto.name,
+          managerName: dto.managerName,
+          phone: dto.phone,
+          email: dto.email,
+          activityType: dto.activityType || null,
+          address: dto.address,
+          lat: dto.lat,
+          lng: dto.lng,
+          status: PartnerStatus.pending,
+        },
+      });
+      const user = await tx.user.create({
+        data: {
+          role: UserRole.business,
+          // Telephone interne unique : ce compte ne se connecte pas par SMS.
+          phone: `partner:${partner.id}`,
+          firstName: dto.managerName,
+          lastName: dto.name,
+          email: dto.email,
+          passwordHash,
+          isActive: true,
+        },
+      });
+      await tx.partner.update({ where: { id: partner.id }, data: { userId: user.id } });
+    });
+    return { status: PartnerStatus.pending };
+  }
 
   // Le partenaire lie au compte connecte. Un compte desactive est refuse a chaque appel.
   private async partnerOf(userId: string) {

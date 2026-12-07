@@ -64,8 +64,9 @@ export class AdminPartnersService {
   async remove(id: string) {
     const partner = await this.ensure(id);
     // Le compte de connexion n'est pas supprime (il garde l'historique de ses livraisons) mais coupe.
+    // Son email est libere : une entreprise refusee puis acceptee doit pouvoir se reinscrire.
     if (partner.userId) {
-      await this.prisma.user.update({ where: { id: partner.userId }, data: { isActive: false } });
+      await this.prisma.user.update({ where: { id: partner.userId }, data: { isActive: false, email: null } });
     }
     await this.prisma.partner.delete({ where: { id } });
     return { deleted: true };

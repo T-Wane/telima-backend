@@ -35,6 +35,10 @@ async function bootstrap() {
     );
   }
 
+  // L'API est derriere un seul relais (Caddy) : sans cela, tous les visiteurs ont la meme
+  // adresse et partagent les limites de requetes (connexion, inscription...).
+  app.set('trust proxy', 1);
+
   const corsOrigins = (configService.get<string>('CORS_ORIGINS') ?? '')
     .split(',')
     .map((origin) => origin.trim())
