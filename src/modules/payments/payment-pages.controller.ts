@@ -15,13 +15,13 @@ export class PaymentPagesController {
   @Public()
   @Get('success')
   success(@Res() res: Response): void {
-    res.type('html').send(renderPage('Paiement reussi', 'Votre paiement a ete confirme. Vous pouvez revenir a l\'application Telima.'));
+    res.type('html').send(renderPage('Paiement reussi', 'Votre paiement a ete confirme. Vous pouvez revenir a l\'application Flash.'));
   }
 
   @Public()
   @Get('cancel')
   cancel(@Res() res: Response): void {
-    res.type('html').send(renderPage('Paiement annule', 'Ce paiement a ete annule. Vous pouvez revenir a l\'application Telima.'));
+    res.type('html').send(renderPage('Paiement annule', 'Ce paiement a ete annule. Vous pouvez revenir a l\'application Flash.'));
   }
 }
 
@@ -31,7 +31,7 @@ function renderPage(title: string, message: string): string {
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Telima — ${title}</title>
+<title>Flash — ${title}</title>
 <style>
   body { font-family: -apple-system, Segoe UI, Roboto, Arial, sans-serif; display: flex; align-items: center; justify-content: center; min-height: 100vh; margin: 0; background: #f5f5f5; color: #1a1a1a; }
   .card { text-align: center; padding: 32px; max-width: 400px; }

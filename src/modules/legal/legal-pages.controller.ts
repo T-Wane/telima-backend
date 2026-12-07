@@ -38,15 +38,15 @@ interface Section {
 const cguSections: Section[] = [
   {
     title: '1. Objet',
-    body: "Les presentes Conditions Generales d'Utilisation (CGU) regissent l'utilisation de l'application Telima, une plateforme de mise en relation entre des clients et des chauffeurs pour le transport de personnes et la livraison de colis a Bamako et au Mali.",
+    body: "Les presentes Conditions Generales d'Utilisation (CGU) regissent l'utilisation de l'application Flash, une plateforme de mise en relation entre des clients et des chauffeurs pour le transport de personnes et la livraison de colis a Bamako et au Mali.",
   },
   {
     title: '2. Inscription',
-    body: "Pour utiliser Telima, vous devez etre age(e) de 18 ans minimum et disposer d'un numero de telephone valide. L'inscription se fait par verification SMS (code OTP). Vous vous engagez a fournir des informations exactes et a les maintenir a jour.",
+    body: "Pour utiliser Flash, vous devez etre age(e) de 18 ans minimum et disposer d'un numero de telephone valide. L'inscription se fait par verification SMS (code OTP). Vous vous engagez a fournir des informations exactes et a les maintenir a jour.",
   },
   {
     title: '3. Services proposes',
-    body: 'Telima propose deux types de services : (a) le transport de personnes (courses) et (b) la livraison de colis. Les tarifs sont calcules en fonction de la distance, du type de vehicule et des regles de tarification dynamique en vigueur.',
+    body: 'Flash propose deux types de services : (a) le transport de personnes (courses) et (b) la livraison de colis. Les tarifs sont calcules en fonction de la distance, du type de vehicule et des regles de tarification dynamique en vigueur.',
   },
   {
     title: '4. Paiement',
@@ -58,7 +58,7 @@ const cguSections: Section[] = [
   },
   {
     title: '6. Responsabilite',
-    body: "Telima agit en tant que plateforme de mise en relation. Telima n'est pas responsable du comportement des chauffeurs ou des clients. Les courses sont assurees par des chauffeurs independants verifies par Telima.",
+    body: "Flash agit en tant que plateforme de mise en relation. Flash n'est pas responsable du comportement des chauffeurs ou des clients. Les courses sont assurees par des chauffeurs independants verifies par Flash.",
   },
   {
     title: '7. Evaluation',
@@ -66,14 +66,14 @@ const cguSections: Section[] = [
   },
   {
     title: '8. Modifications',
-    body: "Telima se reserve le droit de modifier les presentes CGU a tout moment. Les modifications entrent en vigueur des leur publication dans l'application.",
+    body: "Flash se reserve le droit de modifier les presentes CGU a tout moment. Les modifications entrent en vigueur des leur publication dans l'application.",
   },
 ];
 
 const privacySections: Section[] = [
   {
     title: '1. Donnees collectees',
-    body: "Telima collecte les donnees suivantes : votre numero de telephone, votre nom, votre adresse email (facultatif), vos adresses de course, votre position GPS pendant l'utilisation de l'application, et les donnees d'utilisation de l'application. Pour les chauffeurs, Telima collecte egalement les documents du vehicule et les pieces d'identite necessaires a la verification.",
+    body: "Flash collecte les donnees suivantes : votre numero de telephone, votre nom, votre adresse email (facultatif), vos adresses de course, votre position GPS pendant l'utilisation de l'application, et les donnees d'utilisation de l'application. Pour les chauffeurs, Flash collecte egalement les documents du vehicule et les pieces d'identite necessaires a la verification.",
   },
   {
     title: '2. Utilisation des donnees',
@@ -81,7 +81,7 @@ const privacySections: Section[] = [
   },
   {
     title: '3. Partage des donnees',
-    body: "Vos donnees sont partagees avec le chauffeur assigne uniquement dans le cadre de la prestation (nom, numero de telephone, position). Vos informations de paiement sont partagees avec Orange Money uniquement pour traiter la transaction. Telima ne vend ni ne loue vos donnees a des tiers.",
+    body: "Vos donnees sont partagees avec le chauffeur assigne uniquement dans le cadre de la prestation (nom, numero de telephone, position). Vos informations de paiement sont partagees avec Orange Money uniquement pour traiter la transaction. Flash ne vend ni ne loue vos donnees a des tiers.",
   },
   {
     title: '4. Securite',
@@ -97,14 +97,14 @@ const privacySections: Section[] = [
   },
   {
     title: '7. Cookies et traceurs',
-    body: "L'application Telima n'utilise pas de cookies. Des identifiants techniques sont utilises pour le fonctionnement de l'application (session, notifications push).",
+    body: "L'application Flash n'utilise pas de cookies. Des identifiants techniques sont utilises pour le fonctionnement de l'application (session, notifications push).",
   },
 ];
 
 const accountDeletionSections: Section[] = [
   {
-    title: 'Comment demander la suppression de votre compte Telima',
-    body: "Directement dans l'application : Telima (client) > Menu > Parametres > « Supprimer mon compte » ; Telima Pro (chauffeur) > Menu > « Supprimer mon compte ». La suppression est immediate apres confirmation. Vous pouvez aussi envoyer un e-mail a support@telima.ml depuis l'adresse associee a votre compte (ou en indiquant le numero de telephone utilise pour vous inscrire) avec pour objet « Suppression de compte » : votre demande sera traitee sous 30 jours maximum.",
+    title: 'Comment demander la suppression de votre compte Flash',
+    body: "Directement dans l'application : Flash (client) > Menu > Parametres > « Supprimer mon compte » ; Flash Pro (chauffeur) > Menu > « Supprimer mon compte ». La suppression est immediate apres confirmation. Vous pouvez aussi envoyer un e-mail a support@telima.ml depuis l'adresse associee a votre compte (ou en indiquant le numero de telephone utilise pour vous inscrire) avec pour objet « Suppression de compte » : votre demande sera traitee sous 30 jours maximum.",
   },
   {
     title: 'Conditions',
@@ -130,7 +130,7 @@ function renderLegalPage(title: string, sections: Section[]): string {
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Telima — ${escapeHtml(title)}</title>
+<title>Flash — ${escapeHtml(title)}</title>
 <style>
   body { font-family: -apple-system, Segoe UI, Roboto, Arial, sans-serif; margin: 0; background: #f5f5f5; color: #1a1a1a; }
   .wrap { max-width: 720px; margin: 0 auto; padding: 40px 24px 80px; }
@@ -144,7 +144,7 @@ function renderLegalPage(title: string, sections: Section[]): string {
 <body>
   <div class="wrap">
     <h1>${escapeHtml(title)}</h1>
-    <p class="updated">Telima — Derniere mise a jour : 22 septembre 2026</p>
+    <p class="updated">Flash (anciennement Telima) — Derniere mise a jour : 7 decembre 2026</p>
     ${sectionsHtml}
   </div>
 </body>

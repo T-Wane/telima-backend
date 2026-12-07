@@ -10,6 +10,7 @@ import {
 import { AuthService } from './auth.service';
 import { PrismaService } from '../../prisma/prisma.service';
 import { SMS_PROVIDER, SmsProvider } from '../sms/sms-provider.interface';
+import { JulakaiOtpService } from '../otp/julakai-otp.service';
 
 describe('AuthService', () => {
   let service: AuthService;
@@ -133,6 +134,7 @@ describe('AuthService', () => {
         { provide: JwtService, useValue: jwtService },
         { provide: ConfigService, useValue: configService },
         { provide: SMS_PROVIDER, useValue: smsProvider },
+        { provide: JulakaiOtpService, useValue: { isConfigured: jest.fn(() => false) } },
       ],
     }).compile();
 

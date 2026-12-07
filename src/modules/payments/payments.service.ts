@@ -43,7 +43,7 @@ export class PaymentsService {
       amount: dto.amount,
       phoneNumber: dto.phoneNumber,
       internalRef: payment.id,
-      description: 'Paiement commission Telima',
+      description: 'Paiement commission Flash',
     });
 
     const updated = await this.prisma.commissionPayment.update({

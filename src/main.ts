@@ -74,8 +74,8 @@ async function bootstrap() {
 
   if (!isProd || configService.get<string>('SWAGGER_ENABLED') === 'true') {
     const config = new DocumentBuilder()
-      .setTitle('Telima API')
-      .setDescription('Backend VTC & Livraison Telima')
+      .setTitle('Flash API')
+      .setDescription('Backend VTC & Livraison Flash')
       .setVersion('0.1.0')
       .addBearerAuth()
       .build();
@@ -93,7 +93,7 @@ async function bootstrap() {
   const httpServer = app.getHttpServer();
   httpServer.timeout = 30_000;
   httpServer.keepAliveTimeout = 5_000;
-  logger.log(`Telima backend listening on port ${port}`);
+  logger.log(`Flash backend listening on port ${port}`);
 }
 
 bootstrap();
