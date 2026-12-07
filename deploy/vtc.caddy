@@ -3,12 +3,26 @@
 #   docker exec edge-caddy-1 caddy reload --config /etc/caddy/Caddyfile
 # Ne jamais recharger si la validation echoue.
 
-api.telimamobility.com {
+# Les anciennes adresses restent : les applications deja installees les utilisent.
+api.flash-mobility.net, api.telimamobility.com {
     import securite
     reverse_proxy vtc-api:3000
 }
 
-dashboard.telimamobility.com {
+dashboard.flash-mobility.net, dashboard.telimamobility.com {
     import securite
     reverse_proxy vtc-web:80
+}
+
+# Espace des partenaires : seules les pages /business sont servies ici.
+business.flash-mobility.net {
+    import securite
+
+    @partenaires path /business /business/* /assets/* /favicon.png /flash-symbol.png
+    handle @partenaires {
+        reverse_proxy vtc-web:80
+    }
+    handle {
+        redir /business
+    }
 }
