@@ -93,7 +93,7 @@ const privacySections: Section[] = [
   },
   {
     title: '6. Vos droits',
-    body: "Vous disposez d'un droit d'acces, de rectification, de suppression et d'opposition au traitement de vos donnees. Pour exercer ces droits, contactez-nous a support@telima.ml.",
+    body: "Vous disposez d'un droit d'acces, de rectification, de suppression et d'opposition au traitement de vos donnees. Pour exercer ces droits, contactez-nous a contact@flash-mobility.net.",
   },
   {
     title: '7. Cookies et traceurs',
@@ -104,7 +104,7 @@ const privacySections: Section[] = [
 const accountDeletionSections: Section[] = [
   {
     title: 'Comment demander la suppression de votre compte Flash',
-    body: "Directement dans l'application : Flash (client) > Menu > Parametres > « Supprimer mon compte » ; Flash Pro (chauffeur) > Menu > « Supprimer mon compte ». La suppression est immediate apres confirmation. Vous pouvez aussi envoyer un e-mail a support@telima.ml depuis l'adresse associee a votre compte (ou en indiquant le numero de telephone utilise pour vous inscrire) avec pour objet « Suppression de compte » : votre demande sera traitee sous 30 jours maximum.",
+    body: "Directement dans l'application : Flash (client) > Menu > Parametres > « Supprimer mon compte » ; Flash Pro (chauffeur) > Menu > « Supprimer mon compte ». La suppression est immediate apres confirmation. Vous pouvez aussi envoyer un e-mail a contact@flash-mobility.net depuis l'adresse associee a votre compte (ou en indiquant le numero de telephone utilise pour vous inscrire) avec pour objet « Suppression de compte » : votre demande sera traitee sous 30 jours maximum.",
   },
   {
     title: 'Conditions',
