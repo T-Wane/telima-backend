@@ -164,7 +164,7 @@ export class OrangeMoneyProvider implements PaymentProvider {
       cancel_url: cancelUrl,
       notif_url: notifUrl,
       lang: 'fr',
-      reference: 'TELIMA',
+      reference: 'FLASH',
     };
 
     this.logger.log(
