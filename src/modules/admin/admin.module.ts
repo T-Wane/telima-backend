@@ -7,6 +7,7 @@ import { AdminStaffController } from './admin-staff.controller';
 import { AdminStaffService } from './admin-staff.service';
 import { AdminPartnersController } from './admin-partners.controller';
 import { AdminPartnersService } from './admin-partners.service';
+import { AdminSosController } from './admin-sos.controller';
 import { PricingModule } from '../pricing/pricing.module';
 
 @Module({
@@ -18,6 +19,7 @@ import { PricingModule } from '../pricing/pricing.module';
     AdminSettingsController,
     AdminStaffController,
     AdminPartnersController,
+    AdminSosController,
   ],
   providers: [AdminStaffService, AdminPartnersService],
 })

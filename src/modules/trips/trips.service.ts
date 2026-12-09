@@ -664,7 +664,27 @@ export class TripsService {
       dropoffAddress: trip.dropoffAddress,
     };
 
-    this.broadcast.emitToAdmin('admin:alert', payload);
+    // Sauvegarde d'abord : l'alerte reste visible dans le dashboard meme si
+    // personne n'etait connecte au moment ou elle a ete declenchee.
+    const saved = await this.prisma.sosAlert.create({
+      data: {
+        tripId,
+        raisedBy,
+        lat: payload.lat,
+        lng: payload.lng,
+        message: payload.message,
+        details: {
+          status: payload.status,
+          serviceType: payload.serviceType,
+          client: payload.client,
+          driver: payload.driver,
+          pickupAddress: payload.pickupAddress,
+          dropoffAddress: payload.dropoffAddress,
+        },
+      },
+    });
+
+    this.broadcast.emitToAdmin('admin:alert', { ...payload, id: saved.id });
     this.logger.warn(
       `🚨 SOS trip ${tripId} par ${raisedBy} (${clientName || driverName}) — ` +
         `pos=${payload.lat},${payload.lng} statut=${trip.status}`,

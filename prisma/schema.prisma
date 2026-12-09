@@ -726,3 +726,21 @@ model PlatformSettings {
 
   @@map("platform_settings")
 }
+
+// Alertes d'urgence (SOS) declenchees par un client ou un chauffeur pendant une
+// course. Sauvegardees pour ne pas etre perdues si le dashboard est ferme.
+model SosAlert {
+  id           String    @id @default(uuid())
+  tripId       String    @map("trip_id")
+  raisedBy     String    @map("raised_by") // client | driver
+  lat          Float?
+  lng          Float?
+  message      String?
+  details      Json // contexte de la course au moment de l'alerte
+  createdAt    DateTime  @default(now()) @map("created_at")
+  resolvedAt   DateTime? @map("resolved_at")
+  resolvedById String?   @map("resolved_by_id")
+
+  @@index([resolvedAt, createdAt])
+  @@map("sos_alerts")
+}
