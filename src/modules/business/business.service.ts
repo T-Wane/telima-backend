@@ -21,6 +21,27 @@ const CANCELLABLE: TripStatus[] = [TripStatus.pending, TripStatus.accepted, Trip
 const TRACKED: TripStatus[] = [TripStatus.accepted, TripStatus.driver_arriving, TripStatus.in_progress];
 
 // Distance a vol d'oiseau en metres.
+const MAX_PERIOD_DAYS = 800;
+
+// Periode des chiffres : "from" inclus, "to" exclu (dates ISO). Aucune des deux : le mois en cours.
+export function parsePeriod(from?: string, to?: string, now: Date = new Date()): { start: Date; end: Date | null } {
+  if (!from && !to) {
+    const start = new Date(now);
+    start.setUTCDate(1);
+    start.setUTCHours(0, 0, 0, 0);
+    return { start, end: null };
+  }
+  if (!from || !to) throw new BadRequestException('Indiquez le début et la fin de la période.');
+  const start = new Date(from);
+  const end = new Date(to);
+  if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime())) throw new BadRequestException('Période invalide.');
+  if (end <= start) throw new BadRequestException('La fin de la période doit suivre son début.');
+  if ((end.getTime() - start.getTime()) / 86_400_000 > MAX_PERIOD_DAYS) {
+    throw new BadRequestException('Période trop longue (2 ans au maximum).');
+  }
+  return { start, end };
+}
+
 export function straightLineMeters(lat1: number, lng1: number, lat2: number, lng2: number): number {
   const rad = (d: number) => (d * Math.PI) / 180;
   const a =
@@ -239,19 +260,29 @@ export class BusinessService {
     };
   }
 
-  async summary(userId: string) {
+  // Chiffres de la periode demandee [from, to[ ; sans periode, le mois en cours. Les livraisons
+  // "en cours" sont celles de maintenant : elles ne dependent pas de la periode.
+  async summary(userId: string, from?: string, to?: string) {
     await this.approvedPartnerOf(userId);
-    const monthStart = new Date();
-    monthStart.setUTCDate(1);
-    monthStart.setUTCHours(0, 0, 0, 0);
+    const { start, end } = parsePeriod(from, to);
     const base = { clientId: userId, serviceType: 'delivery' as const };
-    const doneThisMonth = { ...base, status: TripStatus.completed, completedAt: { gte: monthStart } };
-    const [active, completedMonth, spent] = await Promise.all([
+    const done = { ...base, status: TripStatus.completed, completedAt: { gte: start, ...(end ? { lt: end } : {}) } };
+    const [active, completed, spent] = await Promise.all([
       this.prisma.trip.count({ where: { ...base, status: { in: GROUPS.active } } }),
-      this.prisma.trip.count({ where: doneThisMonth }),
-      this.prisma.trip.aggregate({ where: doneThisMonth, _sum: { finalPrice: true } }),
+      this.prisma.trip.count({ where: done }),
+      this.prisma.trip.aggregate({ where: done, _sum: { finalPrice: true } }),
     ]);
-    return { active, completedThisMonth: completedMonth, spentThisMonth: Number(spent._sum.finalPrice ?? 0) };
+    const total = Number(spent._sum.finalPrice ?? 0);
+    // completedThisMonth / spentThisMonth : anciens noms, gardes pour un tableau de bord pas encore mis a jour.
+    return {
+      active,
+      completed,
+      spent: total,
+      from: start.toISOString(),
+      to: end ? end.toISOString() : null,
+      completedThisMonth: completed,
+      spentThisMonth: total,
+    };
   }
 
   // Detail d'une livraison, avec le livreur et sa position tant que la course est en cours.

@@ -36,9 +36,9 @@ export class BusinessController {
   }
 
   @Get('summary')
-  @ApiOperation({ summary: 'Chiffres du mois' })
-  summary(@CurrentUser() user: AuthenticatedUser) {
-    return this.business.summary(user.id);
+  @ApiOperation({ summary: 'Chiffres d\'une période (from inclus, to exclu) ; sans période : le mois en cours' })
+  summary(@CurrentUser() user: AuthenticatedUser, @Query('from') from?: string, @Query('to') to?: string) {
+    return this.business.summary(user.id, from, to);
   }
 
   @Post('deliveries')

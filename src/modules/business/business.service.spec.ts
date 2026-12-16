@@ -2,7 +2,7 @@ import 'reflect-metadata';
 import { plainToInstance } from 'class-transformer';
 import { validate } from 'class-validator';
 import { BadRequestException, ForbiddenException, NotFoundException } from '@nestjs/common';
-import { BusinessService, estimateRoute, straightLineMeters } from './business.service';
+import { BusinessService, estimateRoute, parsePeriod, straightLineMeters } from './business.service';
 import { CreateBusinessDeliveryDto } from './dto/business.dto';
 
 const USER = 'user-1';
@@ -142,6 +142,37 @@ describe('BusinessService', () => {
     expect(meters).toBeGreaterThan(1000);
     expect(meters).toBeLessThan(1200);
     expect(estimateRoute(meters).distanceMeters).toBeGreaterThan(meters);
+  });
+});
+
+describe('chiffres par periode', () => {
+  it('sans periode : le mois en cours, comme avant', async () => {
+    const { service, prisma } = setup();
+    prisma.trip.count.mockResolvedValue(2);
+    prisma.trip.aggregate.mockResolvedValue({ _sum: { finalPrice: 4500 } });
+    const result = await service.summary(USER);
+    const where = prisma.trip.aggregate.mock.calls[0][0].where;
+    expect(where.completedAt.gte.getUTCDate()).toBe(1);
+    expect(where.completedAt.lt).toBeUndefined();
+    expect(result).toMatchObject({ completed: 2, spent: 4500, completedThisMonth: 2, spentThisMonth: 4500 });
+  });
+
+  it('avec une periode : borne basse incluse, borne haute exclue', async () => {
+    const { service, prisma } = setup();
+    prisma.trip.count.mockResolvedValue(1);
+    prisma.trip.aggregate.mockResolvedValue({ _sum: { finalPrice: null } });
+    const result = await service.summary(USER, '2026-12-16T00:00:00.000Z', '2026-12-17T00:00:00.000Z');
+    const where = prisma.trip.aggregate.mock.calls[0][0].where;
+    expect(where.completedAt).toEqual({ gte: new Date('2026-12-16T00:00:00.000Z'), lt: new Date('2026-12-17T00:00:00.000Z') });
+    expect(result.spent).toBe(0);
+    expect(result.to).toBe('2026-12-17T00:00:00.000Z');
+  });
+
+  it('refuse une periode incomplete, illisible, inversee ou trop longue', () => {
+    expect(() => parsePeriod('2026-12-16T00:00:00Z')).toThrow(BadRequestException);
+    expect(() => parsePeriod('n importe quoi', '2026-12-17T00:00:00Z')).toThrow(BadRequestException);
+    expect(() => parsePeriod('2026-12-17T00:00:00Z', '2026-12-16T00:00:00Z')).toThrow(BadRequestException);
+    expect(() => parsePeriod('2020-01-01T00:00:00Z', '2026-01-01T00:00:00Z')).toThrow(BadRequestException);
   });
 });
 
