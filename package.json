@@ -47,6 +47,7 @@
     "class-validator": "^0.14.1",
     "eventemitter2": "^6.4.9",
     "firebase-admin": "^12.7.0",
+    "h3-js": "^4.5.0",
     "helmet": "^8.2.0",
     "ioredis": "^5.4.1",
     "nestjs-pino": "^4.1.0",

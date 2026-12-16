@@ -9,9 +9,10 @@ import {
   IsNumber,
   IsOptional,
   IsString,
-  IsUUID,
+  Length,
   Matches,
   Max,
+  MaxLength,
   Min,
   MinLength,
   ValidateNested,
@@ -128,9 +129,16 @@ export class SetPartnerAccessDto {
   password?: string;
 }
 
+// Un prix vers une case H3 ; "label" est le nom du quartier de la case.
 export class TariffItemDto {
-  @IsUUID()
-  zoneId: string;
+  @IsString()
+  @Length(15, 15, { message: 'Case invalide' })
+  cell: string;
+
+  @IsString()
+  @MinLength(1)
+  @MaxLength(80)
+  label: string;
 
   @IsNumber({ maxDecimalPlaces: 2 })
   @Min(0)
@@ -138,10 +146,10 @@ export class TariffItemDto {
   price: number;
 }
 
-// Remplace d'un coup tous les prix du partenaire (un prix par quartier d'arrivee).
+// Remplace d'un coup tous les prix du partenaire (un prix par case d'arrivee).
 export class SetPartnerTariffsDto {
   @IsArray()
-  @ArrayMaxSize(500)
+  @ArrayMaxSize(2000)
   @ValidateNested({ each: true })
   @Type(() => TariffItemDto)
   tariffs: TariffItemDto[];

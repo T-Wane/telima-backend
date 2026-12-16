@@ -58,7 +58,7 @@ export class AdminPartnersController {
   }
 
   @Put(':id/tariffs')
-  @ApiOperation({ summary: 'Remplacer les prix du partenaire (un par quartier d arrivee)' })
+  @ApiOperation({ summary: 'Remplacer les prix du partenaire (un par case H3 d arrivee)' })
   setTariffs(@Param('id', ParseUUIDPipe) id: string, @Body() dto: SetPartnerTariffsDto) {
     return this.partners.setTariffs(id, dto.tariffs);
   }

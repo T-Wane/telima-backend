@@ -1,12 +1,10 @@
 import { randomInt } from 'crypto';
 import * as bcrypt from 'bcrypt';
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
-import { Partner, Prisma, UserRole } from '@prisma/client';
+import { UserRole } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
-import { findZone, parsePolygon } from '../pricing/zone-geometry';
+import { isTariffCell } from '../pricing/h3-cell';
 import { CreatePartnerDto, SetPartnerAccessDto, TariffItemDto, UpdatePartnerDto } from './dto/partner.dto';
-
-type OriginZone = { id: string; name: string } | null;
 
 // Sans 0/O, 1/l/I : le mot de passe est dicte ou envoye par WhatsApp.
 const PASSWORD_ALPHABET = 'abcdefghjkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -15,40 +13,36 @@ const generatePassword = (length = 10) =>
 
 const ACCESS_SELECT = { email: true, isActive: true } as const;
 
-// Partenaires Flash Business : leur position de depart et leurs prix fixes par quartier d'arrivee.
+// Partenaires Flash Business : leur position de depart et leurs prix fixes par case H3 d'arrivee.
 @Injectable()
 export class AdminPartnersService {
   constructor(private readonly prisma: PrismaService) {}
 
   async list() {
-    const [partners, zones] = await Promise.all([
-      this.prisma.partner.findMany({
-        orderBy: { createdAt: 'desc' },
-        include: { _count: { select: { tariffs: true } }, user: { select: ACCESS_SELECT } },
-      }),
-      this.activeZones(),
-    ]);
-    return partners.map(({ _count, user, ...p }) => ({
-      ...p,
-      access: user,
-      tariffCount: _count.tariffs,
-      originZone: this.originZone(p, zones),
-    }));
+    const partners = await this.prisma.partner.findMany({
+      orderBy: { createdAt: 'desc' },
+      include: { _count: { select: { cellTariffs: true } }, user: { select: ACCESS_SELECT } },
+    });
+    return partners.map(({ _count, user, ...p }) => ({ ...p, access: user, tariffCount: _count.cellTariffs }));
   }
 
   async get(id: string) {
     const partner = await this.prisma.partner.findUnique({
       where: { id },
-      include: { tariffs: { orderBy: { createdAt: 'asc' } }, user: { select: ACCESS_SELECT } },
+      include: {
+        cellTariffs: { orderBy: { label: 'asc' } },
+        // Anciens prix par zone dessinee : l'admin peut les reprendre en cases, ils ne servent plus a commander.
+        tariffs: { orderBy: { createdAt: 'asc' }, include: { zone: { select: { name: true } } } },
+        user: { select: ACCESS_SELECT },
+      },
     });
     if (!partner) throw new NotFoundException('Partenaire introuvable');
-    const zones = await this.activeZones();
-    const { tariffs, user, ...rest } = partner;
+    const { cellTariffs, tariffs, user, ...rest } = partner;
     return {
       ...rest,
       access: user,
-      originZone: this.originZone(partner, zones),
-      tariffs: tariffs.map((t) => ({ zoneId: t.zoneId, price: Number(t.price) })),
+      tariffs: cellTariffs.map((t) => ({ cell: t.cell, label: t.label, price: Number(t.price) })),
+      legacyTariffs: tariffs.map((t) => ({ zoneId: t.zoneId, name: t.zone.name, price: Number(t.price) })),
     };
   }
 
@@ -121,31 +115,20 @@ export class AdminPartnersService {
 
   async setTariffs(id: string, tariffs: TariffItemDto[]) {
     await this.ensure(id);
-    const zoneIds = tariffs.map((t) => t.zoneId);
-    if (new Set(zoneIds).size !== zoneIds.length) {
-      throw new BadRequestException('Un quartier ne peut avoir qu\'un seul prix');
+    const cells = tariffs.map((t) => t.cell);
+    if (new Set(cells).size !== cells.length) {
+      throw new BadRequestException('Une zone ne peut avoir qu\'un seul prix');
     }
-    if (zoneIds.length > 0) {
-      const found = await this.prisma.serviceZone.count({ where: { id: { in: zoneIds } } });
-      if (found !== zoneIds.length) {
-        throw new BadRequestException('Un des quartiers choisis n\'existe plus');
-      }
+    if (!cells.every(isTariffCell)) {
+      throw new BadRequestException('Une des zones choisies n\'existe pas');
     }
     await this.prisma.$transaction([
-      this.prisma.partnerTariff.deleteMany({ where: { partnerId: id } }),
-      this.prisma.partnerTariff.createMany({
-        data: tariffs.map((t) => ({ partnerId: id, zoneId: t.zoneId, price: t.price })),
+      this.prisma.partnerCellTariff.deleteMany({ where: { partnerId: id } }),
+      this.prisma.partnerCellTariff.createMany({
+        data: tariffs.map((t) => ({ partnerId: id, cell: t.cell, label: t.label.trim(), price: t.price })),
       }),
     ]);
     return { count: tariffs.length };
-  }
-
-  // Prix fixe d'un partenaire vers un quartier : null si ce quartier n'est pas desservi.
-  async priceFor(partnerId: string, zoneId: string): Promise<number | null> {
-    const tariff = await this.prisma.partnerTariff.findUnique({
-      where: { partnerId_zoneId: { partnerId, zoneId } },
-    });
-    return tariff ? Number(tariff.price) : null;
   }
 
   private async ensure(id: string) {
@@ -165,22 +148,5 @@ export class AdminPartnersService {
       else if (typeof out[key] === 'string') out[key] = (out[key] as string).trim();
     }
     return out as T;
-  }
-
-  private activeZones() {
-    return this.prisma.serviceZone.findMany({ where: { isActive: true } });
-  }
-
-  // Quartier (zone) qui contient la position du partenaire : son point de depart tarifaire.
-  private originZone(
-    partner: Pick<Partner, 'lat' | 'lng'>,
-    zones: Prisma.ServiceZoneGetPayload<object>[],
-  ): OriginZone {
-    const zone = findZone(
-      zones.map((z) => ({ ...z, polygon: parsePolygon(z.polygon) })),
-      partner.lat,
-      partner.lng,
-    );
-    return zone ? { id: zone.id, name: zone.name } : null;
   }
 }

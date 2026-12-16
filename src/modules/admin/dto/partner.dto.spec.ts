@@ -24,12 +24,13 @@ describe('partner DTO', () => {
     expect(await errors(CreatePartnerDto, { ...base, status: 'inconnu' })).toContain('status');
   });
 
-  it('valide les prix : quartier en UUID, prix positif, pas de centimes inattendus', async () => {
-    const zone = '5f1c7e0a-9a5b-4a6e-8b7e-2f3f4f5a6b7c';
-    expect(await errors(SetPartnerTariffsDto, { tariffs: [{ zoneId: zone, price: 1500 }] })).toEqual([]);
-    expect(await errors(SetPartnerTariffsDto, { tariffs: [{ zoneId: 'pas-un-uuid', price: 1500 }] })).toContain('tariffs');
-    expect(await errors(SetPartnerTariffsDto, { tariffs: [{ zoneId: zone, price: -5 }] })).toContain('tariffs');
-    expect(await errors(SetPartnerTariffsDto, { tariffs: [{ zoneId: zone, price: 1500.123 }] })).toContain('tariffs');
+  it('valide les prix : case H3 de 15 caracteres, nom, prix positif, pas de centimes inattendus', async () => {
+    const t = { cell: '885440d71dfffff', label: 'Faladie', price: 1500 };
+    expect(await errors(SetPartnerTariffsDto, { tariffs: [t] })).toEqual([]);
+    expect(await errors(SetPartnerTariffsDto, { tariffs: [{ ...t, cell: 'abc' }] })).toContain('tariffs');
+    expect(await errors(SetPartnerTariffsDto, { tariffs: [{ ...t, label: '' }] })).toContain('tariffs');
+    expect(await errors(SetPartnerTariffsDto, { tariffs: [{ ...t, price: -5 }] })).toContain('tariffs');
+    expect(await errors(SetPartnerTariffsDto, { tariffs: [{ ...t, price: 1500.123 }] })).toContain('tariffs');
     expect(await errors(SetPartnerTariffsDto, { tariffs: 'texte' })).toContain('tariffs');
   });
 });

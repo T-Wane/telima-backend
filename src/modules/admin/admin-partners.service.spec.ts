@@ -1,41 +1,39 @@
 import { BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
 import { AdminPartnersService } from './admin-partners.service';
 
-// Quartier de test : carre autour de (12.61, -7.97).
-const faladie = {
-  id: 'z1', name: 'Faladie Est', city: 'Bamako', isActive: true,
-  centerLat: 12.61, centerLng: -7.97, radiusKm: 1.6,
-  polygon: [[12.60, -7.98], [12.60, -7.96], [12.62, -7.96], [12.62, -7.98]],
-};
+// Cases H3 (resolution 8) de test.
+const CELL_A = '885440d71dfffff';
+const CELL_B = '885440d2bbfffff';
 
 function build() {
   const prisma = {
     partner: { findMany: jest.fn(), findUnique: jest.fn(), create: jest.fn(), update: jest.fn(), delete: jest.fn() },
-    partnerTariff: { findUnique: jest.fn(), deleteMany: jest.fn(), createMany: jest.fn() },
-    serviceZone: { findMany: jest.fn().mockResolvedValue([faladie]), count: jest.fn() },
+    partnerCellTariff: { deleteMany: jest.fn(), createMany: jest.fn() },
     $transaction: jest.fn().mockResolvedValue([]),
   };
   return { prisma, service: new AdminPartnersService(prisma as never) };
 }
 
-const partner = { id: 'p1', name: 'Brooklin', lat: 12.61, lng: -7.97, _count: { tariffs: 2 } };
+const partner = { id: 'p1', name: 'Brooklin', lat: 12.61, lng: -7.97, _count: { cellTariffs: 2 } };
 
 describe('AdminPartnersService', () => {
-  it("trouve le quartier de depart d'un partenaire d'apres sa position", async () => {
+  it('compte les zones desservies de chaque partenaire', async () => {
     const { prisma, service } = build();
-    prisma.partner.findMany.mockResolvedValue([partner, { ...partner, id: 'p2', lat: 12.7, lng: -7.97 }]);
+    prisma.partner.findMany.mockResolvedValue([partner, { ...partner, id: 'p2', _count: { cellTariffs: 0 } }]);
     const list = await service.list();
-    expect(list[0].originZone).toEqual({ id: 'z1', name: 'Faladie Est' });
-    expect(list[0].tariffCount).toBe(2);
-    expect(list[1].originZone).toBeNull();
+    expect(list.map((p) => p.tariffCount)).toEqual([2, 0]);
   });
 
-  it('renvoie le detail avec les prix en nombres', async () => {
+  it('renvoie le detail avec les prix par case en nombres, et les anciens prix par zone a part', async () => {
     const { prisma, service } = build();
-    prisma.partner.findUnique.mockResolvedValue({ ...partner, tariffs: [{ zoneId: 'z2', price: '1500.00' }] });
+    prisma.partner.findUnique.mockResolvedValue({
+      ...partner,
+      cellTariffs: [{ cell: CELL_A, label: 'Faladie', price: '1500.00' }],
+      tariffs: [{ zoneId: 'z2', price: '900.00', zone: { name: 'Badala' } }],
+    });
     const detail = await service.get('p1');
-    expect(detail.tariffs).toEqual([{ zoneId: 'z2', price: 1500 }]);
-    expect(detail.originZone?.name).toBe('Faladie Est');
+    expect(detail.tariffs).toEqual([{ cell: CELL_A, label: 'Faladie', price: 1500 }]);
+    expect(detail.legacyTariffs).toEqual([{ zoneId: 'z2', name: 'Badala', price: 900 }]);
   });
 
   it('refuse un partenaire inconnu', async () => {
@@ -53,46 +51,45 @@ describe('AdminPartnersService', () => {
     expect(prisma.partner.create.mock.calls[0][0].data.email).toBeNull();
   });
 
-  describe('prix par quartier', () => {
+  describe('prix par case', () => {
     it('remplace tous les prix en une seule transaction', async () => {
       const { prisma, service } = build();
       prisma.partner.findUnique.mockResolvedValue({ id: 'p1' });
-      prisma.serviceZone.count.mockResolvedValue(2);
-      const result = await service.setTariffs('p1', [{ zoneId: 'a', price: 1500 }, { zoneId: 'b', price: 2000 }]);
+      const result = await service.setTariffs('p1', [
+        { cell: CELL_A, label: ' Faladie ', price: 1500 },
+        { cell: CELL_B, label: 'ACI 2000', price: 2000 },
+      ]);
       expect(result).toEqual({ count: 2 });
       expect(prisma.$transaction).toHaveBeenCalledTimes(1);
-      expect(prisma.partnerTariff.createMany.mock.calls[0][0].data).toEqual([
-        { partnerId: 'p1', zoneId: 'a', price: 1500 },
-        { partnerId: 'p1', zoneId: 'b', price: 2000 },
+      expect(prisma.partnerCellTariff.createMany.mock.calls[0][0].data).toEqual([
+        { partnerId: 'p1', cell: CELL_A, label: 'Faladie', price: 1500 },
+        { partnerId: 'p1', cell: CELL_B, label: 'ACI 2000', price: 2000 },
       ]);
     });
 
-    it('refuse deux prix pour le meme quartier', async () => {
+    it('refuse deux prix pour la meme case', async () => {
       const { prisma, service } = build();
       prisma.partner.findUnique.mockResolvedValue({ id: 'p1' });
-      await expect(service.setTariffs('p1', [{ zoneId: 'a', price: 1 }, { zoneId: 'a', price: 2 }])).rejects.toBeInstanceOf(BadRequestException);
+      const item = { cell: CELL_A, label: 'Faladie', price: 1 };
+      await expect(service.setTariffs('p1', [item, { ...item, price: 2 }])).rejects.toBeInstanceOf(BadRequestException);
       expect(prisma.$transaction).not.toHaveBeenCalled();
     });
 
-    it('refuse un quartier supprime', async () => {
+    it('refuse une case qui n est pas une case H3 de resolution 8', async () => {
       const { prisma, service } = build();
       prisma.partner.findUnique.mockResolvedValue({ id: 'p1' });
-      prisma.serviceZone.count.mockResolvedValue(1);
-      await expect(service.setTariffs('p1', [{ zoneId: 'a', price: 1 }, { zoneId: 'gone', price: 2 }])).rejects.toBeInstanceOf(BadRequestException);
+      const item = { label: 'X', price: 1 };
+      await expect(service.setTariffs('p1', [{ ...item, cell: 'pas-une-case' }])).rejects.toBeInstanceOf(BadRequestException);
+      // Une case valide mais de resolution 7 (plus grande) est refusee aussi.
+      await expect(service.setTariffs('p1', [{ ...item, cell: '875440d71ffffff' }])).rejects.toBeInstanceOf(BadRequestException);
+      expect(prisma.$transaction).not.toHaveBeenCalled();
     });
 
     it('vide tous les prix quand la liste est vide', async () => {
       const { prisma, service } = build();
       prisma.partner.findUnique.mockResolvedValue({ id: 'p1' });
       await expect(service.setTariffs('p1', [])).resolves.toEqual({ count: 0 });
-      expect(prisma.serviceZone.count).not.toHaveBeenCalled();
-    });
-
-    it('donne le prix vers un quartier, ou null s il n est pas desservi', async () => {
-      const { prisma, service } = build();
-      prisma.partnerTariff.findUnique.mockResolvedValueOnce({ price: '1800.00' }).mockResolvedValueOnce(null);
-      await expect(service.priceFor('p1', 'a')).resolves.toBe(1800);
-      await expect(service.priceFor('p1', 'b')).resolves.toBeNull();
+      expect(prisma.partnerCellTariff.deleteMany).toHaveBeenCalledWith({ where: { partnerId: 'p1' } });
     });
   });
 });

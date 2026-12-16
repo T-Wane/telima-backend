@@ -7,6 +7,7 @@ import {
   IsOptional,
   IsString,
   IsUUID,
+  Length,
   Matches,
   MaxLength,
   MinLength,
@@ -20,8 +21,10 @@ const emptyToNull = () =>
 
 // Une livraison demandee par un partenaire : le prix vient de SES tarifs, pas du formulaire.
 export class CreateBusinessDeliveryDto {
-  @IsUUID()
-  zoneId: string;
+  // Case H3 du quartier choisi (celle que renvoie /business/options).
+  @IsString()
+  @Length(15, 15, { message: 'Quartier invalide' })
+  cell: string;
 
   @IsOptional()
   @IsUUID()

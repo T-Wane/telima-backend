@@ -4,6 +4,7 @@ import { PartnerStatus, Prisma, TripStatus, UserRole } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { GeolocationService } from '../geolocation/geolocation.service';
 import { DispatchConstants } from '../dispatch/dispatch.constants';
+import { cellCenter, cellOf } from '../pricing/h3-cell';
 import { TripsService } from '../trips/trips.service';
 import { CreateTripDto } from '../trips/dto/create-trip.dto';
 import { CancelBusinessDeliveryDto, CreateBusinessDeliveryDto } from './dto/business.dto';
@@ -154,23 +155,24 @@ export class BusinessService {
   }
 
   // Ce que le formulaire "Livrer un client" propose : les quartiers desservis avec LEUR prix.
+  // Un quartier dont toutes les cases ont le meme prix n'apparait qu'une fois.
   async options(userId: string) {
     const partner = await this.approvedPartnerOf(userId);
     const [tariffs, vehicleTypes] = await Promise.all([
-      this.prisma.partnerTariff.findMany({
-        where: { partnerId: partner.id, zone: { isActive: true } },
-        include: { zone: { select: { id: true, name: true, city: true } } },
-      }),
+      this.prisma.partnerCellTariff.findMany({ where: { partnerId: partner.id }, orderBy: { cell: 'asc' } }),
       this.prisma.vehicleType.findMany({
         where: { serviceType: 'delivery', isActive: true },
         select: { id: true, name: true },
         orderBy: { name: 'asc' },
       }),
     ]);
-    const zones = tariffs
-      .map((t) => ({ zoneId: t.zone.id, name: t.zone.name, city: t.zone.city, price: Number(t.price) }))
-      .sort((a, b) => a.name.localeCompare(b.name, 'fr'));
-    return { zones, vehicleTypes };
+    const seen = new Map<string, { cell: string; name: string; price: number }>();
+    for (const t of tariffs) {
+      const key = `${t.label}|${Number(t.price)}`;
+      if (!seen.has(key)) seen.set(key, { cell: t.cell, name: t.label, price: Number(t.price) });
+    }
+    const areas = [...seen.values()].sort((a, b) => a.name.localeCompare(b.name, 'fr') || a.price - b.price);
+    return { areas, vehicleTypes };
   }
 
   // Nombre de livreurs disponibles autour du partenaire (pas leurs noms : ils restent prives).
@@ -187,11 +189,15 @@ export class BusinessService {
   async createDelivery(userId: string, dto: CreateBusinessDeliveryDto) {
     const partner = await this.approvedPartnerOf(userId);
 
-    const tariff = await this.prisma.partnerTariff.findUnique({
-      where: { partnerId_zoneId: { partnerId: partner.id, zoneId: dto.zoneId } },
-      include: { zone: true },
+    if ((dto.dropoffLat == null) !== (dto.dropoffLng == null)) {
+      throw new BadRequestException('La position du destinataire est incomplete.');
+    }
+    // Avec la position exacte du destinataire, c'est sa case qui fait foi ; sinon la case choisie.
+    const cell = dto.dropoffLat != null && dto.dropoffLng != null ? cellOf(dto.dropoffLat, dto.dropoffLng) : dto.cell;
+    const tariff = await this.prisma.partnerCellTariff.findUnique({
+      where: { partnerId_cell: { partnerId: partner.id, cell } },
     });
-    if (!tariff || !tariff.zone.isActive) {
+    if (!tariff) {
       throw new BadRequestException("Ce quartier n'est pas desservi pour votre entreprise.");
     }
 
@@ -205,13 +211,10 @@ export class BusinessService {
         });
     if (!vehicleType) throw new BadRequestException('Aucun type de livraison disponible pour le moment.');
 
-    if ((dto.dropoffLat == null) !== (dto.dropoffLng == null)) {
-      throw new BadRequestException('La position du destinataire est incomplete.');
-    }
-    const dropoff = {
-      lat: dto.dropoffLat ?? tariff.zone.centerLat,
-      lng: dto.dropoffLng ?? tariff.zone.centerLng,
-    };
+    const dropoff =
+      dto.dropoffLat != null && dto.dropoffLng != null
+        ? { lat: dto.dropoffLat, lng: dto.dropoffLng }
+        : cellCenter(tariff.cell);
     const route = estimateRoute(straightLineMeters(partner.lat, partner.lng, dropoff.lat, dropoff.lng));
 
     const tripDto: CreateTripDto = {
@@ -220,7 +223,7 @@ export class BusinessService {
       pickup: { lat: partner.lat, lng: partner.lng },
       pickupAddress: partner.address,
       dropoff,
-      dropoffAddress: dto.landmark ? `${dto.landmark}, ${tariff.zone.name}` : tariff.zone.name,
+      dropoffAddress: dto.landmark ? `${dto.landmark}, ${tariff.label}` : tariff.label,
       recipientName: dto.recipientName.trim(),
       recipientPhone: dto.recipientPhone,
       parcelDescription: dto.parcelDescription.trim(),

@@ -670,11 +670,29 @@ model Partner {
   createdAt    DateTime      @default(now()) @map("created_at")
   updatedAt    DateTime      @updatedAt @map("updated_at")
 
-  tariffs PartnerTariff[]
+  tariffs     PartnerTariff[]
+  cellTariffs PartnerCellTariff[]
 
   @@map("partners")
 }
 
+// Prix fixe d'un partenaire vers une case H3 (resolution 8, environ 0,7 km2). C'est le tarif en vigueur.
+// "label" est le nom du quartier de la case, garde tel qu'affiche quand le prix a ete enregistre.
+model PartnerCellTariff {
+  id        String   @id @default(uuid())
+  partnerId String   @map("partner_id")
+  partner   Partner  @relation(fields: [partnerId], references: [id], onDelete: Cascade)
+  cell      String
+  label     String
+  price     Decimal  @db.Decimal(10, 2)
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  @@unique([partnerId, cell])
+  @@map("partner_cell_tariffs")
+}
+
+// Ancien tarif par zone dessinee a la main : plus utilise pour commander, garde pour reprendre les prix.
 model PartnerTariff {
   id        String      @id @default(uuid())
   partnerId String      @map("partner_id")

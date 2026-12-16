@@ -6,7 +6,8 @@ import { BusinessService, estimateRoute, parsePeriod, straightLineMeters } from 
 import { CreateBusinessDeliveryDto } from './dto/business.dto';
 
 const USER = 'user-1';
-const ZONE = '5f1c7e0a-9a5b-4a6e-8b7e-2f3f4f5a6b7c';
+// Case H3 (resolution 8) autour de 12.61, -7.97 ; son centre est calcule par le service.
+const CELL = '885440d71dfffff';
 
 function setup(overrides: { partner?: object | null; tariff?: object | null; trip?: object } = {}) {
   const partner =
@@ -21,10 +22,10 @@ function setup(overrides: { partner?: object | null; tariff?: object | null; tri
   const tariff =
     overrides.tariff === null
       ? null
-      : { price: 1500, zone: { id: ZONE, name: 'Faladie Est', isActive: true, centerLat: 12.6, centerLng: -7.95 }, ...overrides.tariff };
+      : { cell: CELL, label: 'Faladie Est', price: 1500, ...overrides.tariff };
   const prisma = {
     partner: { findUnique: jest.fn().mockResolvedValue(partner) },
-    partnerTariff: { findUnique: jest.fn().mockResolvedValue(tariff), findMany: jest.fn() },
+    partnerCellTariff: { findUnique: jest.fn().mockResolvedValue(tariff), findMany: jest.fn() },
     vehicleType: { findFirst: jest.fn().mockResolvedValue({ id: 'vt-moto' }), findMany: jest.fn() },
     trip: { count: jest.fn(), findMany: jest.fn(), aggregate: jest.fn() },
   };
@@ -50,13 +51,13 @@ function setup(overrides: { partner?: object | null; tariff?: object | null; tri
 }
 
 const form = {
-  zoneId: ZONE, recipientName: 'Moussa', recipientPhone: '+22370000002',
+  cell: CELL, recipientName: 'Moussa', recipientPhone: '+22370000002',
   parcelDescription: 'Burger et boisson',
 };
 
 describe('BusinessService', () => {
-  it('demande la livraison au prix fixe du quartier, du depart du partenaire vers le centre du quartier', async () => {
-    const { service, trips } = setup();
+  it('demande la livraison au prix fixe de la case, du depart du partenaire vers le centre de la case', async () => {
+    const { service, trips, prisma } = setup();
     await service.createDelivery(USER, { ...form, landmark: 'pres de la mosquee', payer: 'recipient' } as never);
 
     const [clientId, dto, fixed] = trips.createTrip.mock.calls[0];
@@ -67,8 +68,17 @@ describe('BusinessService', () => {
     expect(dto.serviceType).toBe('delivery');
     expect(dto.pickup).toEqual({ lat: 12.63, lng: -8 });
     expect(dto.pickupAddress).toBe('ACI 2000');
-    expect(dto.dropoff).toEqual({ lat: 12.6, lng: -7.95 });
+    expect(dto.dropoff.lat).toBeCloseTo(12.61, 1);
+    expect(dto.dropoff.lng).toBeCloseTo(-7.97, 1);
     expect(dto.dropoffAddress).toBe('pres de la mosquee, Faladie Est');
+    expect(prisma.partnerCellTariff.findUnique).toHaveBeenCalledWith({ where: { partnerId_cell: { partnerId: 'p1', cell: CELL } } });
+  });
+
+  it('avec la position exacte du destinataire, le prix est celui de la case de cette position', async () => {
+    const { service, trips, prisma } = setup();
+    await service.createDelivery(USER, { ...form, dropoffLat: 12.64, dropoffLng: -8.0 } as never);
+    expect(prisma.partnerCellTariff.findUnique.mock.calls[0][0].where.partnerId_cell.cell).toBe('885440d2bbfffff');
+    expect(trips.createTrip.mock.calls[0][1].dropoff).toEqual({ lat: 12.64, lng: -8.0 });
   });
 
   it('refuse un quartier sans prix pour ce partenaire', async () => {
@@ -77,9 +87,21 @@ describe('BusinessService', () => {
     expect(trips.createTrip).not.toHaveBeenCalled();
   });
 
-  it('refuse un quartier desactive depuis', async () => {
-    const { service } = setup({ tariff: { zone: { id: ZONE, name: 'X', isActive: false, centerLat: 1, centerLng: 1 } } });
-    await expect(service.createDelivery(USER, form as never)).rejects.toBeInstanceOf(BadRequestException);
+  it('propose chaque quartier une fois par prix', async () => {
+    const { service, prisma } = setup();
+    prisma.partnerCellTariff.findMany.mockResolvedValue([
+      { cell: 'c1', label: 'Badala', price: 700 },
+      { cell: 'c2', label: 'Badala', price: 700 },
+      { cell: 'c3', label: 'Badala', price: 1000 },
+      { cell: 'c4', label: 'ACI 2000', price: 500 },
+    ]);
+    prisma.vehicleType.findMany.mockResolvedValue([]);
+    const { areas } = await service.options(USER);
+    expect(areas).toEqual([
+      { cell: 'c4', name: 'ACI 2000', price: 500 },
+      { cell: 'c1', name: 'Badala', price: 700 },
+      { cell: 'c3', name: 'Badala', price: 1000 },
+    ]);
   });
 
   it('refuse une position du destinataire incomplete', async () => {
@@ -187,7 +209,7 @@ describe('CreateBusinessDeliveryDto', () => {
 
   it('refuse un telephone invalide, un quartier non UUID ou un payeur inconnu', async () => {
     expect(await errors({ ...form, recipientPhone: '12' })).toContain('recipientPhone');
-    expect(await errors({ ...form, zoneId: 'abc' })).toContain('zoneId');
+    expect(await errors({ ...form, cell: 'abc' })).toContain('cell');
     expect(await errors({ ...form, payer: 'chauffeur' })).toContain('payer');
   });
 });
