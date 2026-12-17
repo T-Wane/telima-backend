@@ -22,7 +22,7 @@ export class ChatService {
   ) {}
 
   async getMessages(tripId: string, userId: string) {
-    await this.assertParticipant(tripId, userId);
+    await this.participantRole(tripId, userId);
     return this.prisma.chatMessage.findMany({
       where: { tripId },
       orderBy: { createdAt: 'asc' },
@@ -41,14 +41,16 @@ export class ChatService {
   async createMessage(
     tripId: string,
     senderId: string,
-    senderRole: SenderRole,
+    roleHint: SenderRole,
     content?: string,
     audioUrl?: string,
   ) {
     if (!content && !audioUrl) {
       throw new BadRequestException('content ou audioUrl requis');
     }
-    await this.assertParticipant(tripId, senderId);
+    // Le role vient de la course (client ou chauffeur de CETTE course), pas du role du compte :
+    // un chauffeur qui commande une course dans l'appli client est le client de cette course.
+    const senderRole = await this.participantRole(tripId, senderId, roleHint);
 
     const message = await this.prisma.chatMessage.create({
       data: { tripId, senderId, senderRole, content, audioUrl },
@@ -67,7 +69,9 @@ export class ChatService {
     return message;
   }
 
-  private async assertParticipant(tripId: string, userId: string): Promise<void> {
+  // Role de l'utilisateur dans cette course. Si la meme personne est a la fois le client et le chauffeur
+  // (essai en solo), on garde le role indique par l'appli.
+  private async participantRole(tripId: string, userId: string, hint?: SenderRole): Promise<SenderRole> {
     const trip = await this.prisma.trip.findUnique({
       where: { id: tripId },
       select: { clientId: true, driver: { select: { userId: true } } },
@@ -75,9 +79,12 @@ export class ChatService {
     if (!trip) {
       throw new BadRequestException('Course introuvable');
     }
-    const isParticipant = trip.clientId === userId || trip.driver?.userId === userId;
-    if (!isParticipant) {
+    const isClient = trip.clientId === userId;
+    const isDriver = trip.driver?.userId === userId;
+    if (!isClient && !isDriver) {
       throw new ForbiddenException('Vous ne participez pas à cette course');
     }
+    if (isClient && isDriver) return hint ?? SenderRole.client;
+    return isDriver ? SenderRole.driver : SenderRole.client;
   }
 }
