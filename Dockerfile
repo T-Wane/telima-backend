@@ -29,7 +29,9 @@ RUN ls -la dist/ && ls -la dist/main.js || echo "dist/main.js NOT FOUND in stage
 COPY docker-entrypoint.sh ./
 RUN chmod +x docker-entrypoint.sh
 RUN addgroup -S telima && adduser -S telima -G telima
-RUN chown -R telima:telima /app
+# Documents des chauffeurs : le dossier doit appartenir au compte du serveur, sinon un volume neuf est cree
+# par root et l'envoi des documents echoue (EACCES).
+RUN mkdir -p /app/uploads && chown -R telima:telima /app
 USER telima
 EXPOSE 3000
 HEALTHCHECK --interval=30s --timeout=5s --retries=3 \
