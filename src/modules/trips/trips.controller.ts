@@ -46,12 +46,14 @@ export class TripsController {
   @ApiQuery({ name: 'page', required: false, type: Number })
   @ApiQuery({ name: 'limit', required: false, type: Number })
   @ApiQuery({ name: 'status', required: false, type: String })
+  @ApiQuery({ name: 'as', required: false, enum: ['client'], description: "'client' : courses commandées (appli client utilisée avec un compte chauffeur)" })
   @ApiResponse({ status: 200, description: 'Liste paginée des courses' })
   listMyTrips(
     @CurrentUser() user: AuthenticatedUser,
     @Query('page') page?: string,
     @Query('limit') limit?: string,
     @Query('status') status?: string,
+    @Query('as') as?: string,
   ) {
     return this.tripsService.listMyTrips(
       user.id,
@@ -59,6 +61,7 @@ export class TripsController {
       page ? parseInt(page, 10) : 1,
       limit ? parseInt(limit, 10) : 20,
       status,
+      as === 'client',
     );
   }
 

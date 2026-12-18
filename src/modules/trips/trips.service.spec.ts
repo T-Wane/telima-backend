@@ -9,6 +9,8 @@ describe('TripsService - Sprint 3 (rating & payment-received)', () => {
     findById: jest.Mock;
     findDriverByUserId: jest.Mock;
     markPaymentReceived: jest.Mock;
+    findManyByClient: jest.Mock;
+    findManyByDriver: jest.Mock;
     findRating: jest.Mock;
     createRating: jest.Mock;
   };
@@ -32,6 +34,8 @@ describe('TripsService - Sprint 3 (rating & payment-received)', () => {
         id,
         paymentReceivedAmount: amount,
       })),
+      findManyByClient: jest.fn(async () => ({ data: ['commande'], total: 1 })),
+      findManyByDriver: jest.fn(async () => ({ data: ['pris en charge'], total: 1 })),
       findRating: jest.fn(),
       createRating: jest.fn(async (data: Record<string, unknown>) => ({ id: 'rating-1', ...data })),
     };
@@ -180,6 +184,23 @@ describe('TripsService - Sprint 3 (rating & payment-received)', () => {
         expect.objectContaining({ tripId, raterId: driverUserId, rating: 5 }),
       );
       expect(result.id).toBe('rating-1');
+    });
+  });
+
+  describe('listMyTrips', () => {
+    it("un compte chauffeur voit ses courses de chauffeur, sauf si l'appli client demande ses courses commandees", async () => {
+      tripRepo.findDriverByUserId.mockResolvedValue({ id: driverId });
+      const asDriver = await service.listMyTrips(driverUserId, 'driver');
+      expect(asDriver.data).toEqual(['pris en charge']);
+
+      const asClient = await service.listMyTrips(driverUserId, 'driver', 1, 20, undefined, true);
+      expect(asClient.data).toEqual(['commande']);
+      expect(tripRepo.findManyByClient).toHaveBeenCalledWith(driverUserId, 0, 20, undefined);
+    });
+
+    it('un compte client voit toujours ses courses commandees', async () => {
+      const result = await service.listMyTrips(clientId, 'client');
+      expect(result.data).toEqual(['commande']);
     });
   });
 });

@@ -141,10 +141,11 @@ export class TripsService {
     return trip;
   }
 
-  async listMyTrips(userId: string, role: string, page = 1, limit = 20, status?: string) {
+  // asClient : l'appli client demande les courses qu'elle a COMMANDEES, meme si le compte est aussi un compte chauffeur.
+  async listMyTrips(userId: string, role: string, page = 1, limit = 20, status?: string, asClient = false) {
     const skip = (page - 1) * limit;
 
-    if (role === 'driver') {
+    if (role === 'driver' && !asClient) {
       const driver = await this.tripRepo.findDriverByUserId(userId);
       if (!driver) return { data: [], total: 0, page, limit };
       return { ...(await this.tripRepo.findManyByDriver(driver.id, skip, limit, status)), page, limit };
