@@ -187,6 +187,38 @@ export class TripRepository {
     return attempt !== null;
   }
 
+  // Les colonnes PostGIS sont Unsupported par Prisma : les listes de courses ne renvoyaient donc ni le depart
+  // ni l'arrivee en coordonnees, et l'historique des appli dessinait un trajet par defaut. On les lit en SQL brut
+  // pour la page demandee et on les fusionne.
+  private async withCoordinates<T extends { id: string }>(rows: T[]) {
+    if (rows.length === 0) return rows;
+    const ids = rows.map((r) => r.id);
+    let coords: { id: string; pickupLat: number; pickupLng: number; dropoffLat: number; dropoffLng: number }[];
+    try {
+      coords = await this.prisma.$queryRaw<
+      { id: string; pickupLat: number; pickupLng: number; dropoffLat: number; dropoffLng: number }[]
+    >`
+      SELECT
+        id::text AS id,
+        ST_Y(pickup_location)::float AS "pickupLat",
+        ST_X(pickup_location)::float AS "pickupLng",
+        ST_Y(dropoff_location)::float AS "dropoffLat",
+        ST_X(dropoff_location)::float AS "dropoffLng"
+      FROM trips WHERE id = ANY(${ids}::uuid[])
+    `;
+    } catch {
+      // Les coordonnees sont un complement d'affichage : la liste doit rester disponible sans elles.
+      return rows;
+    }
+    const byId = new Map(coords.map((c) => [c.id, c]));
+    return rows.map((r) => {
+      const c = byId.get(r.id);
+      return c
+        ? { ...r, pickupLat: c.pickupLat, pickupLng: c.pickupLng, dropoffLat: c.dropoffLat, dropoffLng: c.dropoffLng }
+        : r;
+    });
+  }
+
   async findManyByClient(clientId: string, skip: number, take: number, status?: string) {
     const where: any = { clientId };
     if (status) where.status = status;
@@ -209,7 +241,7 @@ export class TripRepository {
       }),
       this.prisma.trip.count({ where }),
     ]);
-    return { data, total };
+    return { data: await this.withCoordinates(data), total };
   }
 
   async findManyByDriver(driverId: string, skip: number, take: number, status?: string) {
@@ -230,8 +262,9 @@ export class TripRepository {
       }),
       this.prisma.trip.count({ where }),
     ]);
+    const withCoords = await this.withCoordinates(data);
     return {
-      data: data.map((t) => {
+      data: withCoords.map((t) => {
         const { partnerAccount, ...client } = t.client;
         return { ...t, client: { ...client, phone: partnerAccount?.phone ?? client.phone } };
       }),
