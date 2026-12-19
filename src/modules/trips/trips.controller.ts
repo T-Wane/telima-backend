@@ -70,7 +70,7 @@ export class TripsController {
   @ApiResponse({ status: 200, description: 'Détails de la course' })
   @ApiResponse({ status: 404, description: 'Course introuvable' })
   getTrip(@Param('id', ParseUUIDPipe) id: string) {
-    return this.tripsService.getTrip(id);
+    return this.tripsService.getTripWithDriverLocation(id);
   }
 
   @Patch(':id/status')

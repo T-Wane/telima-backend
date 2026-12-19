@@ -141,6 +141,21 @@ export class TripsService {
     return trip;
   }
 
+  // Course + derniere position connue du chauffeur (course en cours). Permet a l'appli client de placer le
+  // vehicule des l'ouverture de l'ecran de suivi, meme si le chauffeur est immobile et n'emet donc aucune
+  // position en temps reel.
+  async getTripWithDriverLocation(tripId: string) {
+    const trip = await this.getTrip(tripId);
+    const active = ['accepted', 'driver_arriving', 'in_progress'].includes(String(trip.status));
+    if (!active || !trip.driverId) return trip;
+    try {
+      const pos = await this.geolocation.getDriverLocation(trip.driverId);
+      return pos ? { ...trip, driverLocation: { lat: pos.lat, lng: pos.lng } } : trip;
+    } catch {
+      return trip;
+    }
+  }
+
   // asClient : l'appli client demande les courses qu'elle a COMMANDEES, meme si le compte est aussi un compte chauffeur.
   async listMyTrips(userId: string, role: string, page = 1, limit = 20, status?: string, asClient = false) {
     const skip = (page - 1) * limit;

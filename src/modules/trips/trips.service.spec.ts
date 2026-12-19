@@ -15,6 +15,7 @@ describe('TripsService - Sprint 3 (rating & payment-received)', () => {
     createRating: jest.Mock;
   };
   let eventEmitter: { emit: jest.Mock };
+  let geolocation: { getDriverLocation: jest.Mock };
   let dispatchService: {
     handleDriverAccept: jest.Mock;
     handleDriverDeclineAndRetry: jest.Mock;
@@ -40,6 +41,7 @@ describe('TripsService - Sprint 3 (rating & payment-received)', () => {
       createRating: jest.fn(async (data: Record<string, unknown>) => ({ id: 'rating-1', ...data })),
     };
     eventEmitter = { emit: jest.fn() };
+    geolocation = { getDriverLocation: jest.fn(async () => ({ lat: 12.6, lng: -8.0 })) };
     dispatchService = {
       handleDriverAccept: jest.fn(),
       handleDriverDeclineAndRetry: jest.fn(),
@@ -59,7 +61,7 @@ describe('TripsService - Sprint 3 (rating & payment-received)', () => {
       dispatchService as unknown as never,
       {} as never, // BroadcastService non utilisé par ces méthodes
       eventEmitter as unknown as never,
-      {} as never, // GeolocationService non utilisé par ces méthodes
+      geolocation as unknown as never,
       {} as never, // PrismaService non utilisé par ces méthodes
     );
   });
@@ -201,6 +203,24 @@ describe('TripsService - Sprint 3 (rating & payment-received)', () => {
     it('un compte client voit toujours ses courses commandees', async () => {
       const result = await service.listMyTrips(clientId, 'client');
       expect(result.data).toEqual(['commande']);
+    });
+  });
+
+  describe('getTripWithDriverLocation', () => {
+    it('ajoute la derniere position connue du chauffeur pour une course en cours', async () => {
+      const result = (await service.getTripWithDriverLocation(tripId)) as unknown as Record<string, unknown>;
+      expect(result.driverLocation).toEqual({ lat: 12.6, lng: -8.0 });
+      expect(geolocation.getDriverLocation).toHaveBeenCalledWith(driverId);
+    });
+
+    it('ne touche pas a la course si la position est inconnue ou la course terminee', async () => {
+      geolocation.getDriverLocation.mockResolvedValueOnce(null);
+      const unknown = (await service.getTripWithDriverLocation(tripId)) as unknown as Record<string, unknown>;
+      expect(unknown.driverLocation).toBeUndefined();
+
+      tripRepo.findById.mockImplementation(async () => ({ id: tripId, clientId, driverId, status: TripStatus.completed }));
+      const done = (await service.getTripWithDriverLocation(tripId)) as unknown as Record<string, unknown>;
+      expect(done.driverLocation).toBeUndefined();
     });
   });
 });
