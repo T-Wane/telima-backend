@@ -8,6 +8,11 @@ import {
   PricingBreakdown,
 } from './interfaces/pricing-context.interface';
 
+// Les clients paient en especes : le prix final est arrondi au multiple de 50 F le plus proche.
+export const PRICE_STEP = 50;
+export const roundToStep = (amount: number): number =>
+  amount > 0 ? Math.max(PRICE_STEP, Math.round(amount / PRICE_STEP) * PRICE_STEP) : 0;
+
 @Injectable()
 export class PricingEngineService {
   private readonly logger = new Logger(PricingEngineService.name);
@@ -43,6 +48,9 @@ export class PricingEngineService {
         this.logger.debug(`Applied rule ${rule.name}: total=${breakdown.total}`);
       }
     }
+
+    // Arrondi en dernier (apres les majorations) ; la commission se calcule sur le prix paye.
+    breakdown = { ...breakdown, total: roundToStep(breakdown.total) };
 
     const commissionAmount = Math.round(breakdown.total * (context.commissionPercentage / 100));
 
