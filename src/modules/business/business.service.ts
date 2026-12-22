@@ -19,6 +19,8 @@ const GROUPS: Record<DeliveryGroup, TripStatus[]> = {
 };
 // Tant que le livreur n'a pas recupere le colis, le partenaire peut encore annuler.
 const CANCELLABLE: TripStatus[] = [TripStatus.pending, TripStatus.accepted, TripStatus.driver_arriving];
+// Livraisons que le partenaire peut relancer en un clic : aucun livreur ne l'a menee.
+const RETRYABLE: TripStatus[] = [TripStatus.cancelled_auto, TripStatus.cancelled_by_driver];
 const TRACKED: TripStatus[] = [TripStatus.accepted, TripStatus.driver_arriving, TripStatus.in_progress];
 
 // Distance a vol d'oiseau en metres.
@@ -186,7 +188,7 @@ export class BusinessService {
     return { count: drivers.length, radiusKm: DispatchConstants.SearchRadiusMeters / 1000 };
   }
 
-  async createDelivery(userId: string, dto: CreateBusinessDeliveryDto) {
+  async createDelivery(userId: string, dto: CreateBusinessDeliveryDto, keptAddress?: string) {
     const partner = await this.approvedPartnerOf(userId);
 
     if ((dto.dropoffLat == null) !== (dto.dropoffLng == null)) {
@@ -223,7 +225,7 @@ export class BusinessService {
       pickup: { lat: partner.lat, lng: partner.lng },
       pickupAddress: partner.address,
       dropoff,
-      dropoffAddress: dto.landmark ? `${dto.landmark}, ${tariff.label}` : tariff.label,
+      dropoffAddress: keptAddress ?? (dto.landmark ? `${dto.landmark}, ${tariff.label}` : tariff.label),
       recipientName: dto.recipientName.trim(),
       recipientPhone: dto.recipientPhone,
       parcelDescription: dto.parcelDescription.trim(),
@@ -236,6 +238,36 @@ export class BusinessService {
       ...route,
     });
     return this.detail(userId, trip.id);
+  }
+
+  // Relance une livraison restee sans livreur : memes informations, au prix actuel du quartier.
+  async retry(userId: string, tripId: string) {
+    await this.approvedPartnerOf(userId);
+    const trip = await this.ownTrip(userId, tripId);
+    if (!RETRYABLE.includes(trip.status)) {
+      throw new BadRequestException('Seule une livraison restee sans livreur peut etre relancee.');
+    }
+    const details = trip.deliveryDetails;
+    const { dropoffLat, dropoffLng } = trip as { dropoffLat?: number; dropoffLng?: number };
+    if (!details || dropoffLat == null || dropoffLng == null) {
+      throw new BadRequestException('Impossible de relancer cette livraison : recommencez depuis « Livrer un client ».');
+    }
+    return this.createDelivery(
+      userId,
+      {
+        cell: cellOf(dropoffLat, dropoffLng),
+        dropoffLat,
+        dropoffLng,
+        vehicleTypeId: trip.vehicleTypeId,
+        recipientName: details.recipientName,
+        recipientPhone: details.recipientPhone,
+        parcelDescription: details.originalDescription ?? '',
+        isFragile: details.isFragile,
+        payer: details.payer === 'recipient' ? 'recipient' : 'sender',
+        notes: details.notes ?? undefined,
+      },
+      trip.dropoffAddress,
+    );
   }
 
   async list(userId: string, group: DeliveryGroup | undefined, page = 1, limit = 20) {

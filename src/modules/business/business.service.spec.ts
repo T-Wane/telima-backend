@@ -56,6 +56,31 @@ const form = {
 };
 
 describe('BusinessService', () => {
+  it('relance une livraison sans livreur avec les memes informations et le meme lieu', async () => {
+    const { service, trips } = setup({
+      trip: {
+        status: 'cancelled_auto', vehicleTypeId: 'vt-moto', dropoffAddress: '2 sacs, Faladie Est',
+        deliveryDetails: { recipientName: 'Moussa', recipientPhone: '+22370000002', originalDescription: '5 kfc', isFragile: true, notes: null, payer: 'recipient' },
+      },
+    });
+    await service.retry(USER, 't1');
+    const [, dto, fixed] = trips.createTrip.mock.calls[0];
+    expect(dto.dropoff).toEqual({ lat: 12.6, lng: -7.95 });
+    expect(dto.dropoffAddress).toBe('2 sacs, Faladie Est');
+    expect(dto.parcelDescription).toBe('5 kfc');
+    expect(dto.isFragile).toBe(true);
+    expect(fixed.payer).toBe('recipient');
+    expect(fixed.estimatedPrice).toBe(1500);
+  });
+
+  it('refuse de relancer une livraison en cours ou livree', async () => {
+    for (const status of ['pending', 'completed', 'cancelled_by_client']) {
+      const { service, trips } = setup({ trip: { status } });
+      await expect(service.retry(USER, 't1')).rejects.toThrow(BadRequestException);
+      expect(trips.createTrip).not.toHaveBeenCalled();
+    }
+  });
+
   it('demande la livraison au prix fixe de la case, du depart du partenaire vers le centre de la case', async () => {
     const { service, trips, prisma } = setup();
     await service.createDelivery(USER, { ...form, landmark: 'pres de la mosquee', payer: 'recipient' } as never);

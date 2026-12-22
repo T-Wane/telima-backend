@@ -67,6 +67,12 @@ export class BusinessController {
     return this.business.detail(user.id, id);
   }
 
+  @Post('deliveries/:id/retry')
+  @ApiOperation({ summary: 'Relancer une livraison restee sans livreur' })
+  retry(@CurrentUser() user: AuthenticatedUser, @Param('id', ParseUUIDPipe) id: string) {
+    return this.business.retry(user.id, id);
+  }
+
   @Post('deliveries/:id/cancel')
   @ApiOperation({ summary: 'Annuler une livraison avant la recuperation du colis' })
   cancel(
