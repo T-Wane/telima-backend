@@ -97,7 +97,7 @@ export class DriversService {
     }
     // Blocage commission (Sprint 5) : un chauffeur dont la commission due depasse
     // le seuil ne peut pas passer en ligne tant qu'il n'a pas paye.
-    const MAX_COMMISSION_DUE = 30000; // FCFA - seuil de blocage (meme valeur dans l'appli chauffeur)
+    const MAX_COMMISSION_DUE = 10000; // FCFA - seuil de blocage (meme valeur dans l'appli chauffeur)
     if (isOnline && Number(driver.commissionDue) > MAX_COMMISSION_DUE) {
       throw new BadRequestException(
         `Commission impayee trop elevee (${Number(driver.commissionDue)} FCFA). ` +
