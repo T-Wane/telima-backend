@@ -31,8 +31,8 @@ export class BusinessController {
 
   @Get('nearby-drivers')
   @ApiOperation({ summary: 'Nombre de livreurs disponibles autour de mon entreprise' })
-  nearby(@CurrentUser() user: AuthenticatedUser) {
-    return this.business.nearbyDrivers(user.id);
+  nearby(@CurrentUser() user: AuthenticatedUser, @Query('vehicleTypeId') vehicleTypeId?: string) {
+    return this.business.nearbyDrivers(user.id, vehicleTypeId);
   }
 
   @Get('summary')

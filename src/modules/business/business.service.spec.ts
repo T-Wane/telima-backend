@@ -45,9 +45,13 @@ function setup(overrides: { partner?: object | null; tariff?: object | null; tri
     updateStatus: jest.fn().mockResolvedValue({}),
     confirmDelivery: jest.fn().mockResolvedValue({ acknowledged: true }),
   };
-  const geolocation = { findNearbyDrivers: jest.fn().mockResolvedValue([1, 2, 3]), getDriverLocation: jest.fn() };
-  const service = new BusinessService(prisma as never, trips as never, geolocation as never);
-  return { service, prisma, trips, geolocation };
+  const geolocation = {
+    findNearbyDrivers: jest.fn().mockResolvedValue([{ driverId: 'd1' }, { driverId: 'd2' }, { driverId: 'd3' }]),
+    getDriverLocation: jest.fn(),
+  };
+  const presence = { getOnlineDriverIds: jest.fn().mockResolvedValue(['d1', 'd3', 'autre']) };
+  const service = new BusinessService(prisma as never, trips as never, geolocation as never, presence as never);
+  return { service, prisma, trips, geolocation, presence };
 }
 
 const form = {
@@ -179,9 +183,16 @@ describe('BusinessService', () => {
     expect(trips.confirmDelivery).not.toHaveBeenCalled();
   });
 
-  it('compte les livreurs proches sans donner leur identite', async () => {
+  it('ne compte que les livreurs proches et connectes, sans donner leur identite', async () => {
     const { service } = setup();
-    expect(await service.nearbyDrivers(USER)).toEqual({ count: 3, radiusKm: 5 });
+    expect(await service.nearbyDrivers(USER)).toEqual({ count: 2, radiusKm: 5 });
+  });
+
+  it('cherche le vehicule qui fera la livraison, pas n\'importe quel chauffeur', async () => {
+    const { service, geolocation, prisma } = setup();
+    prisma.vehicleType.findFirst.mockResolvedValue({ id: 'moto' });
+    await service.nearbyDrivers(USER);
+    expect(geolocation.findNearbyDrivers.mock.calls[0][3]).toBe('moto');
   });
 
   it('estime une distance par la route plus longue que la ligne droite', () => {

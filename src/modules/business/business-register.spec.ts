@@ -19,7 +19,7 @@ function setup(existing: object | null = null) {
     user: { findFirst: jest.fn().mockResolvedValue(existing) },
     $transaction: jest.fn((fn: (t: typeof tx) => unknown) => fn(tx)),
   };
-  return { service: new BusinessService(prisma as never, {} as never, {} as never), prisma, tx };
+  return { service: new BusinessService(prisma as never, {} as never, {} as never, {} as never), prisma, tx };
 }
 
 describe('Inscription d une entreprise', () => {

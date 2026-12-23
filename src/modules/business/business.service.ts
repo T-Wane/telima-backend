@@ -3,6 +3,7 @@ import { BadRequestException, ConflictException, ForbiddenException, Injectable,
 import { PartnerStatus, Prisma, TripStatus, UserRole } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { GeolocationService } from '../geolocation/geolocation.service';
+import { PresenceService } from '../events/services/presence.service';
 import { DispatchConstants } from '../dispatch/dispatch.constants';
 import { cellCenter, cellOf } from '../pricing/h3-cell';
 import { TripsService } from '../trips/trips.service';
@@ -75,6 +76,7 @@ export class BusinessService {
     private readonly prisma: PrismaService,
     private readonly trips: TripsService,
     private readonly geolocation: GeolocationService,
+    private readonly presence: PresenceService,
   ) {}
 
   // Une entreprise demande un compte. Elle peut se connecter, mais ne peut rien commander
@@ -178,14 +180,34 @@ export class BusinessService {
   }
 
   // Nombre de livreurs disponibles autour du partenaire (pas leurs noms : ils restent prives).
-  async nearbyDrivers(userId: string) {
+  // "Disponible" = connecte en ce moment (signal toutes les 30 s) avec le vehicule de la livraison :
+  // is_online seul restait vrai, appli fermee, apres un redemarrage du serveur.
+  async nearbyDrivers(userId: string, vehicleTypeId?: string) {
     const partner = await this.approvedPartnerOf(userId);
+    const radiusKm = DispatchConstants.SearchRadiusMeters / 1000;
+    const vehicleType = await this.deliveryVehicleType(vehicleTypeId);
+    if (!vehicleType) return { count: 0, radiusKm };
     const drivers = await this.geolocation.findNearbyDrivers(
       { lat: partner.lat, lng: partner.lng },
       DispatchConstants.SearchRadiusMeters,
       'delivery',
+      vehicleType.id,
     );
-    return { count: drivers.length, radiusKm: DispatchConstants.SearchRadiusMeters / 1000 };
+    const connected = new Set(await this.presence.getOnlineDriverIds());
+    const count = new Set(drivers.map((d) => d.driverId).filter((id) => connected.has(id))).size;
+    return { count, radiusKm };
+  }
+
+  // Vehicule demande, sinon le type de livraison le moins cher.
+  private deliveryVehicleType(vehicleTypeId?: string) {
+    return vehicleTypeId
+      ? this.prisma.vehicleType.findFirst({
+          where: { id: vehicleTypeId, serviceType: 'delivery', isActive: true },
+        })
+      : this.prisma.vehicleType.findFirst({
+          where: { serviceType: 'delivery', isActive: true },
+          orderBy: { baseFare: 'asc' },
+        });
   }
 
   async createDelivery(userId: string, dto: CreateBusinessDeliveryDto, keptAddress?: string) {
@@ -203,14 +225,7 @@ export class BusinessService {
       throw new BadRequestException("Ce quartier n'est pas desservi pour votre entreprise.");
     }
 
-    const vehicleType = dto.vehicleTypeId
-      ? await this.prisma.vehicleType.findFirst({
-          where: { id: dto.vehicleTypeId, serviceType: 'delivery', isActive: true },
-        })
-      : await this.prisma.vehicleType.findFirst({
-          where: { serviceType: 'delivery', isActive: true },
-          orderBy: { baseFare: 'asc' },
-        });
+    const vehicleType = await this.deliveryVehicleType(dto.vehicleTypeId);
     if (!vehicleType) throw new BadRequestException('Aucun type de livraison disponible pour le moment.');
 
     const dropoff =
